@@ -22,7 +22,7 @@
   </p>
   <img src="apps/web/public/banner.png" alt="Magnemite — OTA updates for Android &amp; Redroid fleets" width="100%" />
   <p>
-    <a href="https://magnemite.chung-jf.me">
+    <a href="https://magnemite.chung.pt">
       <img
         src="https://img.shields.io/badge/Read%20the%20docs-magnemite.chung--jf.me-4F8DF5?style=for-the-badge&labelColor=1B1F24&logo=readthedocs&logoColor=white"
         alt="Read the documentation"
@@ -73,7 +73,7 @@ nothing on the LAN needs exposing. The Caddy edge serves the cached builds
 straight off disk, so a fleet-wide rollout never streams through Node. The
 dashboard reads the database directly and goes through the hub's internal API
 for anything that touches a live socket. The full picture is in
-[How this magnet works](https://magnemite.chung-jf.me/docs/architecture).
+[How this magnet works](https://magnemite.chung.pt/docs/architecture).
 
 ## Features & Services
 
