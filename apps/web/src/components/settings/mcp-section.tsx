@@ -1,24 +1,48 @@
 "use client";
 
 import { useActionState, useEffect, useState, useTransition } from "react";
-import { Bot, Check, Copy, KeyRound, Plus, ShieldAlert, Terminal } from "lucide-react";
+import {
+  Bot,
+  Check,
+  Copy,
+  KeyRound,
+  Plus,
+  ShieldAlert,
+  SlidersHorizontal,
+  Terminal,
+} from "lucide-react";
 import type { McpSettingsValues, McpTokenScope } from "@magnemite/db";
+import {
+  ALL_MCP_PERMISSIONS,
+  type McpPermissionId,
+  READ_ONLY_MCP_PERMISSIONS,
+  describeTokenPermissionPreset,
+} from "@magnemite/db/mcp-permissions";
 import {
   type CreateMcpTokenState,
   createMcpToken,
   revokeMcpToken,
   updateMcpSettings,
+  updateMcpTokenPermissions,
 } from "@/actions/mcp";
 import type { ActionState } from "@/actions/rollouts";
 import { RelativeTime } from "@/components/relative-time";
+import { McpPermissionTree } from "@/components/settings/mcp-permission-tree";
 import { Outcome } from "@/components/settings/setting-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SaveButton } from "@/components/ui/save-button";
-import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -35,6 +59,7 @@ export type McpTokenRow = {
   label: string;
   prefix: string;
   scope: McpTokenScope;
+  permissions: McpPermissionId[];
   revoked: boolean;
   useCount: number;
   lastUsedAt: string | null;
@@ -60,8 +85,8 @@ function CopyButton({ value, label = "Copy" }: { value: string; label?: string }
 }
 
 /**
- * Settings -> MCP: master switch, operational guardrails, bearer tokens, and
- * ready-to-paste client snippets for Streamable HTTP MCP clients.
+ * Settings -> MCP: master switch, granular global permission checkboxes,
+ * per-token permissions, and ready-to-paste client snippets.
  */
 export function McpSection({
   settings,
@@ -74,8 +99,6 @@ export function McpSection({
   endpointUrl: string;
   disabled: boolean;
 }) {
-  // Lifted so the "Connect a client" card can interpolate a freshly minted
-  // token right into the JSON and CLI snippets before the operator navigates away.
   const [tokenState, tokenAction] = useActionState<CreateMcpTokenState, FormData>(
     createMcpToken,
     {},
@@ -86,6 +109,7 @@ export function McpSection({
       <McpPolicyCard settings={settings} disabled={disabled} />
       <McpTokensCard
         tokens={tokens}
+        globalPermissions={settings.permissions}
         tokenState={tokenState}
         tokenAction={tokenAction}
         disabled={disabled}
@@ -99,71 +123,15 @@ export function McpSection({
   );
 }
 
-function GuardrailRow({
-  id,
-  name,
-  label,
-  hint,
-  checked,
-  onCheckedChange,
-  disabled,
-  warning,
-}: {
-  id: string;
-  name: string;
-  label: string;
-  hint: string;
-  checked: boolean;
-  onCheckedChange: (next: boolean) => void;
-  disabled: boolean;
-  warning?: boolean;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border border-border bg-subtle/40 p-3">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <Label htmlFor={id}>{label}</Label>
-          {warning ? (
-            <Badge variant="warning" className="text-[11px]">
-              High risk
-            </Badge>
-          ) : null}
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-      </div>
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
-      {/* Explicit hidden input so form submission always reflects the switch
-          state cleanly, even when unchecked. */}
-      <input type="hidden" name={name} value={checked ? "on" : "off"} />
-    </div>
-  );
-}
-
 function McpPolicyCard({ settings, disabled }: { settings: McpSettingsValues; disabled: boolean }) {
   const [state, formAction] = useActionState<ActionState, FormData>(updateMcpSettings, {});
-
   const [enabled, setEnabled] = useState(settings.enabled);
-  const [allowShellExec, setAllowShellExec] = useState(settings.allowShellExec);
-  const [allowReboot, setAllowReboot] = useState(settings.allowReboot);
-  const [allowRollouts, setAllowRollouts] = useState(settings.allowRollouts);
-  const [allowHostScaling, setAllowHostScaling] = useState(settings.allowHostScaling);
+  const [permissions, setPermissions] = useState<McpPermissionId[]>(settings.permissions);
 
-  // React resets form inputs after a server action completes; sync controlled
-  // switches back to the latest persisted props so they never snap back.
   useEffect(() => {
     setEnabled(settings.enabled);
-    setAllowShellExec(settings.allowShellExec);
-    setAllowReboot(settings.allowReboot);
-    setAllowRollouts(settings.allowRollouts);
-    setAllowHostScaling(settings.allowHostScaling);
-  }, [
-    state,
-    settings.enabled,
-    settings.allowShellExec,
-    settings.allowReboot,
-    settings.allowRollouts,
-    settings.allowHostScaling,
-  ]);
+    setPermissions(settings.permissions);
+  }, [state, settings.enabled, settings.permissions]);
 
   return (
     <Card>
@@ -206,55 +174,23 @@ function McpPolicyCard({ settings, disabled }: { settings: McpSettingsValues; di
             <div>
               <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <ShieldAlert className="h-3.5 w-3.5" />
-                Operator guardrails
+                Allowed permissions (global ceiling)
               </h4>
               <p className="mt-1 text-xs text-muted-foreground">
-                Applies to <strong>Operator</strong> tokens only — <strong>Read-only</strong> tokens
-                can never run control tools regardless of these switches. Disabled tools are hidden
-                from <code className="font-mono">tools/list</code> and refused on call. Every
-                operator call is recorded in the audit log.
+                Choose exactly which permissions and sub-permissions are allowed across MCP. A token
+                can only exercise permissions enabled both <strong>here</strong> and on the token
+                itself. Unchecked tools are hidden from{" "}
+                <code className="font-mono">tools/list</code> and refused on call. Every write or
+                credential read is written to the audit log.
               </p>
             </div>
 
-            <div className="flex flex-col gap-2.5">
-              <GuardrailRow
-                id="mcp-allow-shell"
-                name="allowShellExec"
-                label="Allow shell commands"
-                hint="Lets Operator tokens run arbitrary root shell commands on boxes and hosts via exec_device. Off by default."
-                checked={allowShellExec}
-                onCheckedChange={setAllowShellExec}
-                disabled={disabled}
-                warning
-              />
-              <GuardrailRow
-                id="mcp-allow-reboot"
-                name="allowReboot"
-                label="Allow box reboots"
-                hint="Lets Operator tokens reboot boxes via agent (reboot_device) or Rotom. Linux hosts are always refused."
-                checked={allowReboot}
-                onCheckedChange={setAllowReboot}
-                disabled={disabled}
-              />
-              <GuardrailRow
-                id="mcp-allow-rollouts"
-                name="allowRollouts"
-                label="Allow rollouts, builds & config pushes"
-                hint="Lets Operator tokens start, resume, retry or cancel rollouts, cache/approve/prune versions, and push MITM configs."
-                checked={allowRollouts}
-                onCheckedChange={setAllowRollouts}
-                disabled={disabled}
-              />
-              <GuardrailRow
-                id="mcp-allow-host-scale"
-                name="allowHostScaling"
-                label="Allow host scaling & converge"
-                hint="Lets Operator tokens scale Redroid containers, change worker/memory overrides, adopt hosts, and trigger compose converges."
-                checked={allowHostScaling}
-                onCheckedChange={setAllowHostScaling}
-                disabled={disabled}
-              />
-            </div>
+            <McpPermissionTree
+              selected={permissions}
+              onChange={setPermissions}
+              inputName="permissions"
+              disabled={disabled}
+            />
           </div>
 
           <Outcome state={state} />
@@ -270,19 +206,57 @@ function McpPolicyCard({ settings, disabled }: { settings: McpSettingsValues; di
   );
 }
 
+function TokenPermissionBadge({ permissions }: { permissions: readonly McpPermissionId[] }) {
+  const preset = describeTokenPermissionPreset(permissions);
+  if (preset === "read-only") return <Badge variant="info">Read-only</Badge>;
+  if (preset === "operator")
+    return <Badge variant="warning">All ({ALL_MCP_PERMISSIONS.length})</Badge>;
+  return (
+    <Badge variant="outline" className="font-mono">
+      Custom ({permissions.length}/{ALL_MCP_PERMISSIONS.length})
+    </Badge>
+  );
+}
+
 function McpTokensCard({
   tokens,
+  globalPermissions,
   tokenState,
   tokenAction,
   disabled,
 }: {
   tokens: McpTokenRow[];
+  globalPermissions: McpPermissionId[];
   tokenState: CreateMcpTokenState;
   tokenAction: (formData: FormData) => void;
   disabled: boolean;
 }) {
   const [pending, startTransition] = useTransition();
-  const [scope, setScope] = useState<string>("READ_ONLY");
+  const [newPermissions, setNewPermissions] = useState<McpPermissionId[]>([
+    ...READ_ONLY_MCP_PERMISSIONS,
+  ]);
+  const [editingToken, setEditingToken] = useState<McpTokenRow | null>(null);
+  const [editPerms, setEditPerms] = useState<McpPermissionId[]>([]);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const openEdit = (row: McpTokenRow) => {
+    setEditingToken(row);
+    setEditPerms(row.permissions);
+    setEditError(null);
+  };
+
+  const saveEdit = () => {
+    if (!editingToken) return;
+    setEditError(null);
+    startTransition(async () => {
+      const res = await updateMcpTokenPermissions(editingToken.id, editPerms);
+      if (res.error) {
+        setEditError(res.error);
+        return;
+      }
+      setEditingToken(null);
+    });
+  };
 
   return (
     <Card>
@@ -292,8 +266,8 @@ function McpTokensCard({
           Access tokens
         </CardTitle>
         <CardDescription>
-          Mint one token per client or person so you can revoke one without rotating the rest. Only
-          the sha256 hash is stored, so a token is shown once.
+          Mint one token per client or person with its own permission checkboxes. Only the sha256
+          hash is stored, so a token is shown once.
         </CardDescription>
       </CardHeader>
 
@@ -318,12 +292,12 @@ function McpTokensCard({
             <TableHeader>
               <TableRow>
                 <TableHead>Label</TableHead>
-                <TableHead>Scope</TableHead>
+                <TableHead>Permissions</TableHead>
                 <TableHead>Prefix</TableHead>
                 <TableHead>Calls</TableHead>
                 <TableHead>Last used</TableHead>
                 <TableHead>Created</TableHead>
-                <TableHead className="w-24" />
+                <TableHead className="w-36" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -335,11 +309,7 @@ function McpTokensCard({
                     </span>
                   </TableCell>
                   <TableCell>
-                    {token.scope === "OPERATOR" ? (
-                      <Badge variant="warning">Operator</Badge>
-                    ) : (
-                      <Badge variant="info">Read-only</Badge>
-                    )}
+                    <TokenPermissionBadge permissions={token.permissions} />
                   </TableCell>
                   <TableCell className="font-mono text-xs">{token.prefix}…</TableCell>
                   <TableCell className="font-mono text-xs tabular-nums">{token.useCount}</TableCell>
@@ -351,14 +321,25 @@ function McpTokensCard({
                   </TableCell>
                   <TableCell className="text-right">
                     {!token.revoked && !disabled ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() => startTransition(() => void revokeMcpToken(token.id))}
-                      >
-                        Revoke
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => openEdit(token)}
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() => startTransition(() => void revokeMcpToken(token.id))}
+                        >
+                          Revoke
+                        </Button>
+                      </div>
                     ) : token.revoked ? (
                       <Badge variant="secondary">revoked</Badge>
                     ) : null}
@@ -369,46 +350,87 @@ function McpTokensCard({
           </Table>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No MCP tokens yet. Mint a Read-only token to start exploring safely, or an Operator
-            token to control the fleet.
+            No MCP tokens yet. Pick the exact permissions below and mint one.
           </p>
         )}
 
         {!disabled ? (
-          <form action={tokenAction} className="flex flex-wrap items-end gap-3">
+          <form
+            action={tokenAction}
+            className="flex flex-col gap-4 rounded-lg border border-border bg-subtle/20 p-4"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="mcp-token-label">New token label</Label>
+                <Input
+                  id="mcp-token-label"
+                  name="label"
+                  placeholder="claude-code"
+                  required
+                  className="w-60"
+                />
+              </div>
+              <Button type="submit" variant="outline" disabled={newPermissions.length === 0}>
+                <Plus />
+                New token
+              </Button>
+            </div>
+
             <div className="flex flex-col gap-2">
-              <Label htmlFor="mcp-token-label">Label</Label>
-              <Input
-                id="mcp-token-label"
-                name="label"
-                placeholder="claude-code"
-                required
-                className="w-52"
+              <Label className="text-xs text-muted-foreground">
+                Token permissions (tick groups or individual sub-permissions)
+              </Label>
+              <McpPermissionTree
+                selected={newPermissions}
+                onChange={setNewPermissions}
+                inputName="permissions"
+                globalCeiling={globalPermissions}
+                compact
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="mcp-token-scope">Scope</Label>
-              <Select
-                id="mcp-token-scope"
-                name="scope"
-                value={scope}
-                onValueChange={setScope}
-                className="w-44"
-                options={[
-                  { value: "READ_ONLY", label: "Read-only" },
-                  { value: "OPERATOR", label: "Operator" },
-                ]}
-              />
-            </div>
-            <Button type="submit" variant="outline">
-              <Plus />
-              New token
-            </Button>
+
             {tokenState.error ? (
-              <p className="w-full text-sm text-destructive">{tokenState.error}</p>
+              <p className="text-sm text-destructive">{tokenState.error}</p>
             ) : null}
           </form>
         ) : null}
+
+        <Dialog
+          open={Boolean(editingToken)}
+          onOpenChange={(open) => {
+            if (!open) setEditingToken(null);
+          }}
+        >
+          <DialogContent
+            overlayClassName="dialog-overlay-motion"
+            className="dialog-content-motion max-w-2xl"
+          >
+            <DialogHeader>
+              <DialogTitle>Edit permissions — {editingToken?.label}</DialogTitle>
+              <DialogDescription>
+                Changes take effect on the next MCP request without rotating the token.
+              </DialogDescription>
+            </DialogHeader>
+
+            <McpPermissionTree
+              selected={editPerms}
+              onChange={setEditPerms}
+              globalCeiling={globalPermissions}
+              compact
+            />
+
+            {editError ? <p className="mt-2 text-sm text-destructive">{editError}</p> : null}
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingToken(null)}>
+                Cancel
+              </Button>
+              <Button type="button" disabled={pending || editPerms.length === 0} onClick={saveEdit}>
+                {pending ? "Saving…" : "Save permissions"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </CardContent>
     </Card>
   );
@@ -490,25 +512,6 @@ function McpConnectCard({
           <pre className="overflow-x-auto rounded-lg border border-border bg-subtle p-3 font-mono text-xs">
             {claudeCli}
           </pre>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-subtle/40 p-3.5 text-xs sm:grid-cols-2">
-          <div>
-            <p className="font-medium text-foreground">Read-only tools</p>
-            <p className="mt-1 text-muted-foreground">
-              Fleet summary, integration health, list/inspect devices &amp; hosts, metric history,
-              groups (without secrets), rollouts, versions, monitoring rules &amp; events, and audit
-              logs.
-            </p>
-          </div>
-          <div>
-            <p className="font-medium text-foreground">Operator tools</p>
-            <p className="mt-1 text-muted-foreground">
-              Maintenance mode, approvals, device rename/group/notes, live screenshots &amp; logs,
-              Rotom actions &amp; sync, source polls, monitoring rules, config preview — plus
-              guardrailed reboots, rollouts, config pushes, host scaling, and shell exec.
-            </p>
-          </div>
         </div>
       </CardContent>
     </Card>

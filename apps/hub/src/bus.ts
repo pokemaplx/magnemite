@@ -15,7 +15,8 @@ export type BusEvent =
   // Its own kind because nothing else about the fleet changes while a VPS is
   // being set up, and the first machine is set up with no box online to
   // happen to refresh the page.
-  | { kind: "bootstrap"; bootstrapId: string };
+  | { kind: "bootstrap"; bootstrapId: string }
+  | { kind: "schedule"; scheduleId: string; runId?: string };
 
 class Bus extends EventEmitter {
   publish(event: BusEvent) {

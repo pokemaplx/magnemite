@@ -6,7 +6,9 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./instance-name": "./src/instance-name.ts"
+    "./instance-name": "./src/instance-name.ts",
+    "./mcp-permissions": "./src/mcp-permissions.ts",
+    "./schedule-time": "./src/schedule-time.ts"
   },
   "scripts": {
     "postinstall": "prisma generate",
@@ -22,7 +24,8 @@
     "@prisma/adapter-mariadb": "^7.10.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "bcryptjs": "^3.0.2"
+    "bcryptjs": "^3.0.2",
+    "croner": "^11.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

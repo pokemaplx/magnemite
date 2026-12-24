@@ -8,8 +8,10 @@ import { inMaintenance } from "./maintenance.js";
 
 export type CreateRolloutInput = {
   appVersionId: string;
-  /** Explicit device selection. Omit to target every approved device. */
+  /** Explicit device selection. Omit (undefined) to target every approved device; an explicit empty array is refused. */
   deviceIds?: string[];
+  /** Drop boxes that entered maintenance between selection and creation instead of refusing. */
+  dropParked?: boolean;
   mode?: RolloutMode;
   forceClean?: boolean;
   /** Overrides the device group's hooks for this rollout only. */
@@ -59,6 +61,11 @@ export async function createRollout(input: CreateRolloutInput) {
     );
   }
 
+  // An explicit empty list must never widen silently to the whole fleet.
+  if (Array.isArray(input.deviceIds) && input.deviceIds.length === 0) {
+    throw new Error("no devices selected — pass explicit deviceIds or omit to target the fleet");
+  }
+
   const devices = await prisma.device.findMany({
     where: {
       // A host installs no APKs and has no `pm` to install them with, so it is
@@ -66,7 +73,7 @@ export async function createRollout(input: CreateRolloutInput) {
       // which is why this sits outside the spread rather than inside it.
       kind: "BOX",
       approved: true,
-      ...(input.deviceIds?.length ? { id: { in: input.deviceIds } } : {}),
+      ...(input.deviceIds ? { id: { in: input.deviceIds } } : {}),
     },
     include: {
       packages: { where: { packageName: appVersion.appTarget.packageName } },
@@ -86,7 +93,7 @@ export async function createRollout(input: CreateRolloutInput) {
   // has always meant the boxes that can take it — refusing a 200-box rollout
   // over one parked box would be the opposite of useful.
   const parked = devices.filter((device) => inMaintenance(device));
-  if (parked.length > 0 && input.deviceIds?.length) {
+  if (parked.length > 0 && input.deviceIds?.length && !input.dropParked) {
     const names = parked.map((d) => d.name).join(", ");
     throw new Error(
       parked.length === 1

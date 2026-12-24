@@ -11,6 +11,7 @@ import {
   getRedroidSettings,
   parseNotifyChannels,
   prisma,
+  resolveTokenPermissions,
 } from "@magnemite/db";
 import { requireUser } from "@/lib/session";
 import { AppTargetCard, type FeedChoice } from "@/components/settings/app-target-card";
@@ -518,6 +519,7 @@ export default async function SettingsPage() {
             label: t.label,
             prefix: t.prefix,
             scope: t.scope,
+            permissions: resolveTokenPermissions(t.scope, t.permissions),
             revoked: t.revoked,
             useCount: t.useCount,
             lastUsedAt: t.lastUsedAt?.toISOString() ?? null,

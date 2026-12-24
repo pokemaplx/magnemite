@@ -307,6 +307,8 @@ model Device {
   /// Boxes this machine ran adb against on the hub's behalf. Only ever set on
   /// a HOST.
   boxEnrollRelays   BoxEnroll[]        @relation("BoxEnrollRelay")
+  /// Schedules targeting this host (or its containers).
+  hostSchedules     Schedule[]         @relation("ScheduleHost")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -626,6 +628,8 @@ model DeviceGroup {
   boxEnrolls        BoxEnroll[]
   /// What a box gets installed the moment it joins this group.
   joinInstalls      GroupJoinInstall[]
+  /// Schedules targeting this group.
+  schedules         Schedule[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1203,6 +1207,7 @@ model AppTarget {
   /// choice worth making per target rather than a default that quietly picks
   /// up whatever is added later.
   sources AppTargetSource[]
+  schedules Schedule[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1295,6 +1300,8 @@ model AppVersion {
   rollouts Rollout[]
   /// Groups that hand this build to every box that joins them.
   joinGroups GroupJoinInstall[]
+  /// Schedules pinning this exact build.
+  schedules  Schedule[]
 
   /// One row per build, whichever feed happened to list it first. Two feeds
   /// mirroring the same release are the same thing to everyone downstream —
@@ -1518,6 +1525,10 @@ model McpToken {
   /// apart in the Settings table.
   prefix      String
   scope       McpTokenScope @default(READ_ONLY)
+  /// Optional explicit list of `McpPermissionId` strings. Null falls back to
+  /// `scope` (`READ_ONLY` -> all read permissions; `OPERATOR` -> all), keeping
+  /// tokens created before granular checkboxes working without migration data.
+  permissions Json?
   revoked     Boolean       @default(false)
   lastUsedAt  DateTime?
   useCount    Int           @default(0)
@@ -1551,6 +1562,8 @@ model User {
   accounts Account[]
   rollouts Rollout[]
   pushSubscriptions PushSubscription[]
+  createdSchedules Schedule[] @relation("ScheduleCreatedBy")
+  updatedSchedules Schedule[] @relation("ScheduleUpdatedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1992,4 +2005,161 @@ enum DeviceConnectionCause {
   AGENT_RESTART // same boot, new agent process
   REBOOT // the box itself restarted
   HEARTBEAT_STALL // the socket never closed and the beats stopped
+}
+
+// ---------------------------------------------------------------------------
+// Schedules
+// ---------------------------------------------------------------------------
+
+enum ScheduleAction {
+  SHELL
+  REBOOT
+  SET_INSTANCES
+  ADD_INSTANCES
+  REMOVE_INSTANCES
+  DEPLOY
+}
+
+enum ScheduleTarget {
+  FLEET
+  GROUP
+  HOST
+  DEVICES
+}
+
+enum ScheduleDeploy {
+  PINNED
+  LATEST
+}
+
+enum ScheduleRunState {
+  RUNNING
+  DONE
+  PARTIAL
+  FAILED
+  SKIPPED
+  MISSED
+  STOPPED
+}
+
+enum ScheduleOutcome {
+  OK
+  FAILED
+  OFFLINE
+  MAINTENANCE
+  BUSY
+  SKIPPED
+}
+
+/// A one-shot or recurring scheduled fleet action (shell command, box reboot,
+/// Redroid instance scaling, or app rollout).
+model Schedule {
+  id              String          @id @default(cuid())
+  name            String
+  enabled         Boolean         @default(true)
+  appliesTo       DeviceKind      @default(BOX)
+  action          ScheduleAction
+  /// SHELL command (<= 4096 chars).
+  command         String?         @db.Text
+  /// SHELL timeout in seconds (1..600, default 60).
+  timeoutSeconds  Int?
+  /// Instance count for SET_INSTANCES / ADD_INSTANCES / REMOVE_INSTANCES.
+  count           Int?
+  deployMode      ScheduleDeploy?
+  appVersionId    String?
+  appVersion      AppVersion?     @relation(fields: [appVersionId], references: [id], onDelete: SetNull)
+  appTargetId     String?
+  appTarget       AppTarget?      @relation(fields: [appTargetId], references: [id], onDelete: SetNull)
+  forceClean      Boolean         @default(false)
+
+  target          ScheduleTarget
+  groupId         String?
+  /// Cascade rather than SetNull: nullifying a group would silently widen the
+  /// target to the whole fleet.
+  group           DeviceGroup?    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  hostId          String?
+  host            Device?         @relation("ScheduleHost", fields: [hostId], references: [id], onDelete: Cascade)
+  /// JSON array of device ids (<= 1000) when target is DEVICES.
+  deviceIds       Json?
+
+  /// 5-field cron expression (or @hourly/@daily/@weekly/@monthly/@yearly). Null
+  /// means one-shot using `runAt`.
+  cron            String?
+  runAt           DateTime?
+  /// Explicit IANA timezone (e.g. "Europe/Lisbon", "America/Sao_Paulo").
+  timezone        String
+  /// Next scheduled firing instant; null when disabled or exhausted one-shot.
+  nextRunAt       DateTime?
+  lastRunAt       DateTime?
+  /// Opt-in failure notifications via the `scheduleFailed` fleet event route.
+  notifyOnFailure Boolean         @default(false)
+
+  createdById     String?
+  createdBy       User?           @relation("ScheduleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById     String?
+  updatedBy       User?           @relation("ScheduleUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  runs            ScheduleRun[]
+
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([enabled, nextRunAt])
+  @@index([appVersionId])
+  @@index([appTargetId])
+  @@index([groupId])
+  @@index([hostId])
+  @@index([createdById])
+  @@index([updatedById])
+}
+
+/// One execution (or missed/skipped firing) of a schedule.
+/// History survives deleting the parent Schedule via `SetNull` + snapshots.
+model ScheduleRun {
+  id               String           @id @default(cuid())
+  scheduleId       String?
+  schedule         Schedule?        @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  scheduleName     String
+  /// Snapshot of what ran (no default, passed explicitly on every create).
+  spec             Json
+  /// Scheduled instant claimed by the loop; null for manual "Run now".
+  dueAt            DateTime?
+  state            ScheduleRunState @default(RUNNING)
+  startedAt        DateTime         @default(now())
+  finishedAt       DateTime?
+  summary          String?          @db.Text
+  error            String?          @db.Text
+  /// Loose reference to the Rollout created by a DEPLOY schedule.
+  rolloutId        String?
+  requestedById    String?
+  requestedByEmail String?
+
+  targets          ScheduleRunTarget[]
+
+  /// Claim key: NULLs do not collide in either Postgres or MariaDB, so manual
+  /// runs (dueAt = null) never clash while a scheduled dueAt is claimed once.
+  @@unique([scheduleId, dueAt])
+  @@index([startedAt])
+  @@index([state])
+}
+
+/// Per-target outcome for a ScheduleRun, inserted as each device finishes.
+model ScheduleRunTarget {
+  id         Int             @id @default(autoincrement())
+  runId      String
+  run        ScheduleRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  /// Loose reference so history survives deleting a device.
+  deviceId   String?
+  deviceName String
+  outcome    ScheduleOutcome
+  output     String?         @db.Text
+  error      String?         @db.Text
+  /// True when a scheduled REBOOT succeeded, so monitor & log-capture respect
+  /// the reboot grace window for this box.
+  hard       Boolean         @default(false)
+  at         DateTime        @default(now())
+
+  @@index([runId])
+  @@index([deviceId, at])
+  @@index([hard, at])
 }

@@ -1,4 +1,4 @@
-import { hashToken, type Prisma, prisma, serialize } from "@magnemite/db";
+import { hashToken, type Prisma, prisma, resolveTokenPermissions, serialize } from "@magnemite/db";
 import { log } from "../../log.js";
 import { HUB_VERSION } from "../../version.js";
 import { getMcpSettings } from "../hubSettings.js";
@@ -26,12 +26,12 @@ const mcpServer: McpServerConfig = {
   version: HUB_VERSION,
   instructions:
     "Magnemite manages a fleet of rooted Android boxes and Redroid Linux hosts. " +
-    "Use read tools (fleet_summary, list_devices, get_device, list_hosts, list_rollouts, list_monitor_rules) " +
-    "to inspect state before taking control actions. Control tools require an Operator token and obey the guardrails in Settings -> MCP.",
+    "Use read tools (fleet_summary, list_devices, get_device, list_hosts, list_rollouts, list_monitor_rules, list_schedules) " +
+    "to inspect state before taking control actions. Every tool obeys the granular permission checkboxes configured in Settings -> MCP.",
   tools: MCP_TOOLS,
   resources: MCP_RESOURCES,
-  onToolCall: async ({ tool, access, args, ctx, ok, error }) => {
-    if (!requiresAudit(access)) return;
+  onToolCall: async ({ tool, permissions, args, ctx, ok, error }) => {
+    if (!requiresAudit(permissions)) return;
     try {
       await prisma.auditLog.create({
         data: {
@@ -43,7 +43,7 @@ const mcpServer: McpServerConfig = {
           meta: serialize({
             tokenPrefix: ctx.tokenPrefix,
             scope: ctx.scope,
-            access,
+            permissions,
             ok,
             ...(error ? { error } : {}),
             args: sanitizeAuditArgs(tool.name, args),
@@ -91,7 +91,7 @@ export async function authenticateMcpRequest(
   const tokenHash = hashToken(rawToken);
   const row = await prisma.mcpToken.findUnique({
     where: { tokenHash },
-    select: { id: true, label: true, prefix: true, scope: true, revoked: true },
+    select: { id: true, label: true, prefix: true, scope: true, permissions: true, revoked: true },
   });
 
   if (!row || row.revoked) {
@@ -102,7 +102,8 @@ export async function authenticateMcpRequest(
     };
   }
 
-  // Record usage asynchronously so a burst of MCP calls does not add latency.
+  const tokenPermissions = resolveTokenPermissions(row.scope, row.permissions);
+
   void prisma.mcpToken
     .update({
       where: { id: row.id },
@@ -117,6 +118,7 @@ export async function authenticateMcpRequest(
       tokenLabel: row.label,
       tokenPrefix: row.prefix,
       scope: row.scope,
+      tokenPermissions,
       settings,
     },
   };

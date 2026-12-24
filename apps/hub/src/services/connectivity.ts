@@ -3,6 +3,7 @@ import { classify } from "./connectivityCause.js";
 import { getHubSettings, getMonitorSettings } from "./hubSettings.js";
 import { execOnDevice } from "./deviceCommands.js";
 import { requestBundle } from "./deviceLogs.js";
+import { recentScheduledReboots } from "./scheduledReboots.js";
 import { getConnection, isOnline } from "../registry.js";
 import { bus } from "../bus.js";
 import { log } from "../log.js";
@@ -331,6 +332,11 @@ async function maybeCaptureLogs(
   // every file save drops the whole fleet, and a deploy does it in production.
   // Without this, both turn into a fleet-wide collection storm.
   if (Date.now() - hubStartedAt < monitor.startupGraceSeconds * 1000) return;
+
+  // A box returning from a scheduled reboot is expected — don't spend the
+  // hourly auto-collect quota capturing logs for it.
+  const scheduledReboots = await recentScheduledReboots(monitor.rebootGraceSeconds);
+  if (scheduledReboots.has(deviceId)) return;
 
   // Both ceilings are counted in the database rather than in memory, for the
   // reason the alert dedupe is: the window has to outlive a hub restart,

@@ -360,21 +360,26 @@ export async function setHostWorkers(hostId: string, workers: number | null): Pr
 export async function setInstanceCount(
   hostId: string,
   count: number,
-): Promise<{ added: number; removed: number }> {
+): Promise<{ added: number; removed: number; removedDeviceIds: string[] }> {
   const present = await prisma.redroidInstance.findMany({
     where: { hostId, present: true },
     orderBy: { index: "asc" },
-    select: { id: true },
+    select: { id: true, deviceId: true },
   });
 
   let added = 0;
   let removed = 0;
+  let removedDeviceIds: string[] = [];
 
   if (count < present.length) {
     // From the tail, which is the only choice that does not surprise: an
     // operator scaling 10 down to 7 means "three fewer", and taking them from
     // the middle would stop whichever boxes happened to sort there.
-    const doomed = present.slice(count).map((row) => row.id);
+    const doomedRows = present.slice(count);
+    const doomed = doomedRows.map((row) => row.id);
+    removedDeviceIds = doomedRows
+      .map((row) => row.deviceId)
+      .filter((id): id is string => Boolean(id));
     const result = await prisma.redroidInstance.updateMany({
       where: { id: { in: doomed } },
       data: { present: false },
@@ -385,7 +390,7 @@ export async function setInstanceCount(
   }
 
   if (added > 0 || removed > 0) bus.publish({ kind: "device", deviceId: hostId });
-  return { added, removed };
+  return { added, removed, removedDeviceIds };
 }
 
 /**

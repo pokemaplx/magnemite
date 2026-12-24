@@ -20,6 +20,7 @@ import { ACTIVE_STATES } from "./jobs.js";
 import { notify } from "./notify.js";
 import { dockerAnswered, startDownInstances } from "./redroid.js";
 import { deviceAction, rotomEnabled } from "./rotom.js";
+import { recentScheduledReboots } from "./scheduledReboots.js";
 
 /**
  * Monitoring: watch a box, and act when it stops working.
@@ -725,7 +726,7 @@ async function hostInstances(devices: DeviceRow[]): Promise<Map<string, HostInst
  *    container that failed. The install case for a machine, in other words.
  */
 async function busyDeviceIds(rebootGraceSeconds: number): Promise<Set<string>> {
-  const [installing, rebooted, converging, parked] = await Promise.all([
+  const [installing, rebooted, scheduledRebooted, converging, parked] = await Promise.all([
     prisma.job.findMany({
       where: { state: { in: ACTIVE_STATES } },
       select: { deviceId: true },
@@ -738,6 +739,7 @@ async function busyDeviceIds(rebootGraceSeconds: number): Promise<Set<string>> {
       },
       select: { deviceId: true },
     }),
+    recentScheduledReboots(rebootGraceSeconds),
     prisma.redroidHost.findMany({
       where: { convergingSince: { not: null } },
       select: { deviceId: true },
@@ -756,6 +758,7 @@ async function busyDeviceIds(rebootGraceSeconds: number): Promise<Set<string>> {
   return new Set([
     ...installing.map((row) => row.deviceId),
     ...rebooted.map((row) => row.deviceId),
+    ...scheduledRebooted,
     ...converging.map((row) => row.deviceId),
     ...parked.map((row) => row.id),
   ]);

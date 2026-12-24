@@ -37,6 +37,7 @@ import {
 import { nudge } from "../scheduler.js";
 import { pollAllSources } from "../sources/poller.js";
 import { type McpResourceDefinition, type McpToolDefinition, textResult } from "./protocol.js";
+import { MCP_SCHEDULE_TOOLS } from "./scheduleTools.js";
 
 function parseArgs<T extends z.ZodType>(schema: T, raw: Record<string, unknown>): z.infer<T> {
   const parsed = schema.safeParse(raw);
@@ -189,7 +190,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "fleet_summary",
     description:
       "Get a high-level summary of the Magnemite fleet: online/offline boxes, pending approvals, boxes in maintenance, Rotom connectivity, Redroid hosts, active rollouts, and recent monitor events.",
-    access: "read",
+    permission: "devices.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => textResult(await buildFleetSummary()),
@@ -199,7 +200,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "get_health",
     description:
       "Run or read the hub's live integration health checks (database, edge, Rotom, version sources, notifications).",
-    access: "read",
+    permission: "devices.read",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -222,7 +223,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "list_devices",
     description:
       "List boxes or hosts in the fleet with optional filters (kind, status, group, approval, maintenance, Rotom status, text search).",
-    access: "read",
+    permission: "devices.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -363,7 +364,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "get_device",
     description:
       "Inspect a single device (box or host) by id, name, or serial: hardware, status, installed packages, active monitor states, recent jobs, recent connection episodes, recent screenshots/logs, and live Rotom workers.",
-    access: "read",
+    permission: "devices.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -489,7 +490,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "get_device_metrics",
     description:
       "Read recent CPU, memory, storage, temperature, and optional Rotom metric history samples for a device.",
-    access: "read",
+    permission: "devices.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -582,7 +583,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "list_groups",
     description:
       "List device groups, their device counts, concurrency caps, MITM package/path metadata (without secret config contents), and join installs.",
-    access: "read",
+    permission: "devices.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => {
@@ -632,7 +633,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "list_hosts",
     description:
       "List Redroid Linux hosts with architecture, kernel, Docker status, container count, capacity recommendation, and converge state.",
-    access: "read",
+    permission: "hosts.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => {
@@ -699,7 +700,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "get_host",
     description: "Inspect a single Redroid host and all of its configured container instances.",
-    access: "read",
+    permission: "hosts.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -758,7 +759,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "list_rollouts",
     description:
       "List recent app rollouts with their status, mode, target version, and job counts.",
-    access: "read",
+    permission: "rollouts.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -828,7 +829,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "get_rollout",
     description:
       "Inspect a single rollout in detail, including job status counts and individual jobs (optionally filtered by job state).",
-    access: "read",
+    permission: "rollouts.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -930,7 +931,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "list_versions",
     description:
       "List tracked app targets and their discovered/cached APK versions (filter by packageName, status, or approved).",
-    access: "read",
+    permission: "rollouts.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -985,7 +986,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "list_monitor_rules",
     description:
       "List configured monitoring rules, their escalation steps, active failure counts, and recent monitor events.",
-    access: "read",
+    permission: "monitoring.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -1065,7 +1066,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "list_audit_logs",
     description: "Read recent AuditLog entries (including actions taken via dashboard and MCP).",
-    access: "read",
+    permission: "rollouts.read",
     annotations: { readOnlyHint: true, idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -1100,7 +1101,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "set_device_maintenance",
     description:
       "Put a box into maintenance for N minutes (stops scanner via group pre-install hook) or release it with minutes: 0 (restarts scanner via post-install hook).",
-    access: "operator",
+    permission: "devices.maintenance",
     annotations: { destructiveHint: false },
     inputSchema: {
       type: "object",
@@ -1146,7 +1147,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "approve_device",
     description:
       "Approve or unapprove a box. Approving a box optionally queues its group's configured join installs.",
-    access: "operator",
+    permission: "devices.manage",
     annotations: { destructiveHint: false },
     inputSchema: {
       type: "object",
@@ -1192,7 +1193,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "update_device",
     description: "Update a device's display name, assigned device group, or operator notes.",
-    access: "operator",
+    permission: "devices.manage",
     annotations: { destructiveHint: false },
     inputSchema: {
       type: "object",
@@ -1243,7 +1244,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "capture_screenshot",
     description:
       "Capture a live PNG screenshot from an online box and return it as an image so you can visually inspect what is on its screen.",
-    access: "operator",
+    permission: "devices.diagnostics",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -1288,7 +1289,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "collect_device_logs",
     description:
       "Ask an online box to collect and upload a diagnostic log bundle zip, waiting until the upload completes.",
-    access: "operator",
+    permission: "devices.diagnostics",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -1322,8 +1323,9 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "rotom_device_action",
     description:
       "Send a control action to a Rotom-matched box through Rotom (restart, reboot, enable, disable, disconnect). Note: action 'reboot' requires the Reboots guardrail to be enabled.",
-    access: "operator",
-    resolveAccess: (args) => (args.action === "reboot" ? "operator:reboot" : "operator"),
+    permission: "monitoring.rotom",
+    resolvePermissions: (args) =>
+      args.action === "reboot" ? ["devices.reboot"] : ["monitoring.rotom"],
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1364,7 +1366,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "sync_rotom",
     description: "Trigger an immediate Rotom fleet sync.",
-    access: "operator",
+    permission: "monitoring.rotom",
     annotations: { idempotentHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => {
@@ -1377,7 +1379,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "poll_sources",
     description: "Poll all enabled version source feeds immediately for new APK builds.",
-    access: "operator",
+    permission: "rollouts.versions",
     annotations: { idempotentHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => textResult(await pollAllSources()),
@@ -1386,7 +1388,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "run_monitor",
     description: "Trigger an immediate monitoring evaluation pass across the fleet.",
-    access: "operator",
+    permission: "monitoring.manage",
     annotations: { idempotentHint: true },
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     handler: async () => {
@@ -1399,7 +1401,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "set_monitor_rule_enabled",
     description:
       "Enable or disable a monitoring rule by id and push updated probe specs to connected boxes.",
-    access: "operator",
+    permission: "monitoring.manage",
     annotations: { destructiveHint: false },
     inputSchema: {
       type: "object",
@@ -1426,7 +1428,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "preview_device_config",
     description:
       "Preview the rendered MITM config that would be written to a box (contains credentials, so Operator scope is required and audited).",
-    access: "operator",
+    permission: "rollouts.config_read",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
@@ -1448,7 +1450,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "reboot_device",
     description:
       "Reboot an online box via its agent socket. Refuses Linux hosts (Redroid machines) to prevent taking down every container on a VPS. Requires the Reboots guardrail in Settings -> MCP.",
-    access: "operator:reboot",
+    permission: "devices.reboot",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1471,7 +1473,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "create_rollout",
     description:
       "Start a manual rollout of a cached (READY) app version. Must explicitly specify deviceIds, groupId, or targetAll: true — an empty selection never silently widens to the whole fleet. Requires the Rollouts guardrail in Settings -> MCP.",
-    access: "operator:rollout",
+    permission: "rollouts.deploy",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1570,7 +1572,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "manage_rollout",
     description:
       "Resume a paused rollout, cancel a rollout, retry failed jobs in a rollout, or retry/cancel a single job. Requires the Rollouts guardrail in Settings -> MCP.",
-    access: "operator:rollout",
+    permission: "rollouts.deploy",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1645,7 +1647,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "manage_version",
     description:
       "Cache a discovered app version onto the hub, approve/unapprove it for auto-updates, or prune old cached artifacts. Requires the Rollouts guardrail in Settings -> MCP.",
-    access: "operator:rollout",
+    permission: "rollouts.versions",
     annotations: { destructiveHint: false },
     inputSchema: {
       type: "object",
@@ -1705,7 +1707,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "push_device_config",
     description:
       "Rewrite a box's MITM config file (from its group template or custom content) and restart its MITM. Requires the Rollouts guardrail in Settings -> MCP.",
-    access: "operator:rollout",
+    permission: "rollouts.config_push",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1741,7 +1743,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "scale_host",
     description:
       "Scale a Redroid host to a target container count (or add N instances with optional worker count), optionally overriding per-host workers or memory limit, and converge it. Requires the Host scaling guardrail in Settings -> MCP.",
-    access: "operator:host_scale",
+    permission: "hosts.scale",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1827,7 +1829,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "converge_host",
     description:
       "Converge a Redroid host's docker-compose file, or adopt an unadopted host's existing containers. Requires the Host scaling guardrail in Settings -> MCP.",
-    access: "operator:host_scale",
+    permission: "hosts.scale",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1869,7 +1871,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     name: "exec_device",
     description:
       "Run a root shell command on an online box or host and return its output. Off by default — requires 'Allow shell commands' to be enabled in Settings -> MCP.",
-    access: "operator:exec",
+    permission: "devices.exec",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1904,6 +1906,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       });
     },
   },
+  ...MCP_SCHEDULE_TOOLS,
 ];
 
 // ---------------------------------------------------------------------------
@@ -1913,6 +1916,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
 export const MCP_RESOURCES: McpResourceDefinition[] = [
   {
     uri: "magnemite://fleet/summary",
+    permission: "devices.read",
     name: "Fleet summary",
     description: "Live overview of boxes, hosts, Rotom connectivity, active rollouts, and faults.",
     mimeType: "application/json",
@@ -1920,6 +1924,7 @@ export const MCP_RESOURCES: McpResourceDefinition[] = [
   },
   {
     uri: "magnemite://fleet/health",
+    permission: "devices.read",
     name: "Integration health",
     description: "Status of database, edge, Rotom, version sources, and notification channels.",
     mimeType: "application/json",
@@ -1927,6 +1932,7 @@ export const MCP_RESOURCES: McpResourceDefinition[] = [
   },
   {
     uri: "magnemite://fleet/groups",
+    permission: "devices.read",
     name: "Device groups",
     description: "Configured device groups and their non-secret MITM metadata.",
     mimeType: "application/json",
@@ -1944,6 +1950,32 @@ export const MCP_RESOURCES: McpResourceDefinition[] = [
         },
       });
       return JSON.stringify(serialize(groups), null, 2);
+    },
+  },
+  {
+    uri: "magnemite://fleet/schedules",
+    permission: "schedules.read",
+    name: "Schedules",
+    description: "Configured schedules and their next firing instants.",
+    mimeType: "application/json",
+    read: async () => {
+      const rows = await prisma.schedule.findMany({
+        orderBy: [{ enabled: "desc" }, { nextRunAt: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          enabled: true,
+          appliesTo: true,
+          action: true,
+          target: true,
+          cron: true,
+          runAt: true,
+          timezone: true,
+          nextRunAt: true,
+          lastRunAt: true,
+        },
+      });
+      return JSON.stringify(serialize(rows), null, 2);
     },
   },
 ];

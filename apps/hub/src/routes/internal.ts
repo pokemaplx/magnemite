@@ -47,6 +47,7 @@ import {
   setInstanceCount,
 } from "../services/redroid.js";
 import { nudge } from "../services/scheduler.js";
+import { runScheduleNow, stopActiveForSchedule, stopScheduleRun } from "../services/schedules.js";
 import { probeRemote, storeFromUrl, storeUpload } from "../services/uploads.js";
 import { pollAllSources } from "../services/sources/poller.js";
 
@@ -1035,5 +1036,36 @@ export async function internalRoutes(app: FastifyInstance) {
       log.error({ err }, "could not read the adb keys");
       return reply.status(500).send({ error: err instanceof Error ? err.message : String(err) });
     }
+  });
+
+  // --- schedules -----------------------------------------------------------
+
+  app.post<{ Params: { id: string } }>("/internal/schedules/:id/run", async (request, reply) => {
+    const parsed = z
+      .object({
+        requestedById: z.string().nullish(),
+        requestedByEmail: z.string().nullish(),
+      })
+      .safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "invalid body" });
+    }
+    try {
+      return await runScheduleNow(request.params.id, {
+        requestedById: parsed.data.requestedById ?? null,
+        requestedByEmail: parsed.data.requestedByEmail ?? null,
+      });
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 400;
+      return reply.status(status).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/internal/schedules/:id/stop", async (request) => {
+    return { stopped: stopActiveForSchedule(request.params.id) };
+  });
+
+  app.post<{ Params: { id: string } }>("/internal/schedule-runs/:id/stop", async (request) => {
+    return { stopped: stopScheduleRun(request.params.id) };
   });
 }

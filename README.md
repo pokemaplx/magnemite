@@ -140,9 +140,13 @@ for anything that touches a live socket. The full picture is in
 
 - 🤖 **MCP server** _(off by default)_: Streamable HTTP endpoint at `/api/mcp`
   for AI clients (Claude Code, Cursor, Antigravity) to inspect the fleet, capture
-  screenshots, manage rollouts, scale machines or run commands — gated by scoped
-  read-only/operator tokens, granular guardrails in **Settings → MCP**, and
-  audit logging.
+  screenshots, manage rollouts, scale machines, schedule actions or run commands
+  — gated by granular permission & sub-permission checkboxes (global and per
+  token) in **Settings → MCP**, and full audit logging.
+- 🗓️ **Schedules**: one-shot or 5-field cron schedules in an explicit IANA
+  timezone for shell commands, staggered box reboots, Redroid container scaling
+  and app deploys — with misfire protection, no downgrades, global pause and
+  per-target run history.
 - 🩺 **Status page**: hub, database, artifacts, feeds, Rotom and edge checked in
   one place, still answering from the database when the hub itself is down.
 - 🧾 **Jobs, events & audit**: the history of every install and what happened on

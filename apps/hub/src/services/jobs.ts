@@ -7,6 +7,7 @@ import {
 } from "@magnemite/db";
 import { bus } from "../bus.js";
 import { log } from "../log.js";
+import { sendTo } from "../registry.js";
 import { announceRolloutPaused, announceRolloutSettled } from "./fleetEvents.js";
 
 /** States the agent moves through while it is actually working on a job. */
@@ -378,4 +379,37 @@ export async function recomputeRollout(rolloutId: string) {
   } else if (status === "PAUSED" && rollout.status === "CANARY") {
     announceRolloutPaused(rolloutId);
   }
+}
+
+/**
+ * Cancel every active or queued job for `deviceIds` (e.g. when containers are
+ * removed by a scale-down), notify connected agents to stop downloading, and
+ * recompute the rollouts they belonged to.
+ */
+export async function cancelActiveJobs(deviceIds: string[]): Promise<number> {
+  if (deviceIds.length === 0) return 0;
+  const open = await prisma.job.findMany({
+    where: {
+      deviceId: { in: deviceIds },
+      state: { in: ["QUEUED", ...ACTIVE_STATES] },
+    },
+    select: { id: true, deviceId: true, rolloutId: true },
+  });
+  if (open.length === 0) return 0;
+
+  await prisma.job.updateMany({
+    where: { id: { in: open.map((j) => j.id) } },
+    data: { state: "CANCELLED", finishedAt: new Date(), lastError: "Cancelled by scale-down" },
+  });
+
+  const rollouts = new Set<string>();
+  for (const job of open) {
+    sendTo(job.deviceId, { type: "cancel_job", jobId: job.id });
+    publishJob(job);
+    rollouts.add(job.rolloutId);
+  }
+  for (const rolloutId of rollouts) {
+    await recomputeRollout(rolloutId);
+  }
+  return open.length;
 }

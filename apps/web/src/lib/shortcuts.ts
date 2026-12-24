@@ -51,6 +51,7 @@ export const SHORTCUTS = {
   "nav.versions": { keys: ["g v"], label: "Versions", scope: "navigation" },
   "nav.manual": { keys: ["g d"], label: "Manual deploy", scope: "navigation" },
   "nav.monitoring": { keys: ["g o"], label: "Monitoring", scope: "navigation" },
+  "nav.schedule": { keys: ["g c"], label: "Schedule", scope: "navigation" },
   "nav.status": { keys: ["g s"], label: "Status", scope: "navigation" },
   "nav.settings": { keys: ["g ,"], label: "Settings", scope: "navigation" },
 

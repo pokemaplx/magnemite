@@ -27,7 +27,7 @@ export function LiveRefresh({ throttleMs = 1000 }: { throttleMs?: number }) {
       }, throttleMs);
     };
 
-    for (const kind of ["device", "job", "rollout", "version", "bootstrap"]) {
+    for (const kind of ["device", "job", "rollout", "version", "bootstrap", "schedule"]) {
       source.addEventListener(kind, schedule);
     }
     // EventSource reconnects on its own; nothing to do but stop the noise.

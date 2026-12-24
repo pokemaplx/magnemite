@@ -1,33 +1,54 @@
 ---
 title: MCP server
-description: Let AI clients inspect and control your fleet over Model Context Protocol, gated by scoped tokens and guardrails in Settings.
+description: Let AI clients inspect and control your fleet over Model Context Protocol, with granular permission checkboxes and audited tokens in Settings.
 icon: Bot
 ---
 
 Magnemite ships with a built-in **Streamable HTTP** Model Context Protocol (MCP)
 server at `/api/mcp` on your dashboard origin. Connect Claude Code, Cursor,
-Antigravity, or any Streamable HTTP MCP client to check fleet health, inspect
-boxes and metrics, capture live screenshots, manage rollouts, or scale Redroid
-hosts.
+Antigravity, or any Streamable HTTP MCP client to inspect fleet health, capture
+live screenshots, manage rollouts, scale Redroid hosts, or create and trigger
+schedules.
 
 Like monitoring and automatic rollouts, the server **ships switched off**.
 Upgrading exposes nothing until an operator turns it on and mints a token in
 **Settings → MCP**.
 
-## Enable and mint a token
+## Enable and choose permissions
 
 1. Open **Settings → MCP** in the dashboard.
-2. Turn on **Enable MCP server**, review the **Operator guardrails**, and click
-   **Save**.
-3. Under **Access tokens**, mint a token with a descriptive label (the label is
-   written into the audit log on every operator call) and pick a scope:
-   - **Read-only** — inspect fleet status, health, devices, metrics, groups
-     (without secret MITM configs), hosts, rollouts, versions, monitoring rules,
-     and audit logs.
-   - **Operator** — everything in Read-only plus control tools, within the
-     guardrails you enabled.
+2. Turn on **Enable MCP server**, tick the exact **Allowed permissions** (global
+   ceiling) you want MCP to allow, and click **Save**.
+3. Under **Access tokens**, mint a token with a descriptive label and pick its
+   own group/sub-permission checkboxes (or use the **Read-only**, **Standard
+   operator**, or **All** presets). You can also click **Edit** on any active
+   token later to adjust its permissions without rotating the key.
 4. Copy the token immediately — only its sha256 hash is stored, and the
    plaintext is shown once.
+
+Effective access is always the **intersection** of the global ceiling and the
+token's own checked permissions. Tools outside that set are hidden from
+`tools/list` and refused if called directly.
+
+## Permission groups & sub-permissions
+
+| Group                              | Sub-permissions                                                                                                  |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Fleet &amp; devices**            | `devices.read`, `devices.manage`, `devices.maintenance`, `devices.diagnostics`, `devices.reboot`, `devices.exec` |
+| **Rollouts, builds &amp; configs** | `rollouts.read`, `rollouts.deploy`, `rollouts.versions`, `rollouts.config_read`, `rollouts.config_push`          |
+| **Monitoring &amp; Rotom**         | `monitoring.read`, `monitoring.manage`, `monitoring.rotom`                                                       |
+| **Redroid machines**               | `hosts.read`, `hosts.scale`                                                                                      |
+| **Schedules**                      | `schedules.read`, `schedules.manage`, `schedules.run`                                                            |
+
+`devices.exec` (arbitrary root shell commands) ships **unchecked by default**.
+
+<Callout type="warn" title="No privilege escalation through Schedules">
+  Creating or running a schedule over MCP checks both the schedule permission (`schedules.manage` /
+  `schedules.run`) **and** the underlying action's permission (`devices.exec` for `SHELL`,
+  `devices.reboot` for `REBOOT`, `rollouts.deploy` for `DEPLOY`, `hosts.scale` for instance
+  scaling). Disabling `devices.exec` globally prevents both direct `exec_device` calls and
+  scheduling shell commands.
+</Callout>
 
 ## Connect a client
 
@@ -57,28 +78,9 @@ claude mcp add --transport http magnemite https://your-dashboard.example.com/api
   --header "Authorization: Bearer mgm_..."
 ```
 
-## Operator guardrails
-
-Four switches in **Settings → MCP** decide which high-impact tools an
-**Operator** token is allowed to see and call. Turning a switch off hides those
-tools from `tools/list` and refuses direct calls at once — no restart needed.
-
-| Guardrail                             | Default | Governs                                                                    |
-| ------------------------------------- | ------- | -------------------------------------------------------------------------- |
-| **Allow shell commands**              | Off     | `exec_device` (arbitrary root shell commands on boxes and hosts)           |
-| **Allow box reboots**                 | On      | `reboot_device` and `rotom_device_action` with `action: "reboot"`          |
-| **Allow rollouts &amp; configs**      | On      | `create_rollout`, `manage_rollout`, `manage_version`, `push_device_config` |
-| **Allow host scaling &amp; converge** | On      | `scale_host`, `converge_host`                                              |
-
-<Callout type="warn" title="Refusals built into the tools">
-  `reboot_device` always refuses Linux hosts (`kind: HOST`) so an assistant cannot accidentally
-  reboot a VPS holding your containers. `create_rollout` refuses an omitted target — the caller must
-  pass `deviceIds`, `groupId`, or an explicit `targetAll: true`.
-</Callout>
-
 ## Auditing &amp; revocation
 
-Every non-read tool call (including `preview_device_config`, since rendered MITM
+Every non-read call (including `preview_device_config`, since rendered MITM
 configs contain credentials) is written to `AuditLog` under `action: "mcp.<tool>"`
 and `userEmail: "mcp:<token-label>"`, with sensitive config payloads redacted to
 their byte size.

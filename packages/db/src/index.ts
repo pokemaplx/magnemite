@@ -67,6 +67,12 @@ export const CREDENTIAL_PROVIDER_ID = "credential";
  */
 export const JOIN_ROLLOUT_NOTE = "joined its group";
 
+/**
+ * Prefix on every rollout started by a DEPLOY schedule, so the rollout list
+ * and fleet notifications attribute it to `Schedule "<name>"`.
+ */
+export const SCHEDULE_ROLLOUT_NOTE = "schedule: ";
+
 export function hashToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
@@ -814,6 +820,7 @@ export const NOTIFY_EVENTS = [
   { id: "convergeFailed", on: true },
   { id: "joinInstallFailed", on: true },
   { id: "agentUpdateFailed", on: true },
+  { id: "scheduleFailed", on: true },
 ] as const;
 
 export type NotifyEventId = (typeof NOTIFY_EVENTS)[number]["id"];
@@ -847,9 +854,48 @@ export async function updateNotifyRoutes(patch: Partial<NotifyRoutes>): Promise<
   await writeGroup(patch, NOTIFY_ROUTES_PREFIX);
 }
 
+export * from "./mcp-permissions";
+export * from "./schedule-time";
+
+// ---------------------------------------------------------------------------
+// Schedule settings
+// ---------------------------------------------------------------------------
+
+/**
+ * Fleet-wide schedule controls under `schedule.`. Read directly on every
+ * schedule tick (no cache), so pausing or resuming takes effect within 5s.
+ */
+export type ScheduleSettingsValues = {
+  /** Global pause: due schedules are recorded as SKIPPED ("paused") and advance. */
+  paused: boolean;
+};
+
+const SCHEDULE_SETTINGS_DEFAULTS: ScheduleSettingsValues = {
+  paused: false,
+};
+
+export const SCHEDULE_SETTINGS_PREFIX = "schedule.";
+
+export async function getScheduleSettings(): Promise<ScheduleSettingsValues> {
+  return readGroup(SCHEDULE_SETTINGS_DEFAULTS, SCHEDULE_SETTINGS_PREFIX);
+}
+
+export async function updateScheduleSettings(
+  patch: Partial<ScheduleSettingsValues>,
+): Promise<void> {
+  await writeGroup(patch, SCHEDULE_SETTINGS_PREFIX);
+}
+
 // ---------------------------------------------------------------------------
 // MCP settings
 // ---------------------------------------------------------------------------
+
+import {
+  DEFAULT_GLOBAL_MCP_PERMISSIONS,
+  deriveLegacyGuardrails,
+  resolveGlobalPermissions,
+  type McpPermissionId,
+} from "./mcp-permissions";
 
 /**
  * The knobs behind Settings -> MCP, under a `mcp.` prefix.
@@ -858,26 +904,37 @@ export async function updateNotifyRoutes(patch: Partial<NotifyRoutes>): Promise<
  * auto-updates: upgrading a fleet never exposes a remote control surface until
  * an operator explicitly turns it on and mints a token.
  *
- * The four guardrail switches only apply to `OPERATOR` tokens — a `READ_ONLY`
- * token can never invoke any control tool regardless of these flags. Arbitrary
- * root shell execution (`allowShellExec`) defaults to off so enabling MCP does
- * not immediately grant a root shell across the fleet.
+ * `permissions` holds the granular global ceiling of `McpPermissionId` values
+ * ticked in Settings -> MCP. The four legacy booleans are kept in sync on
+ * write and used as a fallback if `mcp.permissions` has never been saved yet.
  */
 export type McpSettingsValues = {
   /** Master switch. Off refuses every MCP request regardless of token. */
   enabled: boolean;
-  /** Allow OPERATOR tokens to run arbitrary root shell commands (`exec_device`). */
+  /** Granular global permission ceiling (effective = global ∩ token). */
+  permissions: McpPermissionId[];
+  /** Legacy mirror of `devices.exec`. */
   allowShellExec: boolean;
-  /** Allow OPERATOR tokens to reboot boxes (via agent or Rotom). */
+  /** Legacy mirror of `devices.reboot`. */
   allowReboot: boolean;
-  /** Allow OPERATOR tokens to create/manage rollouts, cache/approve builds, and push configs. */
+  /** Legacy mirror of `rollouts.*` write permissions. */
   allowRollouts: boolean;
-  /** Allow OPERATOR tokens to scale, adopt, or converge Redroid machines. */
+  /** Legacy mirror of `hosts.scale`. */
   allowHostScaling: boolean;
 };
 
-const MCP_SETTINGS_DEFAULTS: McpSettingsValues = {
+type StoredMcpSettings = {
+  enabled: boolean;
+  permissions: string[];
+  allowShellExec: boolean;
+  allowReboot: boolean;
+  allowRollouts: boolean;
+  allowHostScaling: boolean;
+};
+
+const MCP_SETTINGS_DEFAULTS: StoredMcpSettings = {
   enabled: false,
+  permissions: [...DEFAULT_GLOBAL_MCP_PERMISSIONS],
   allowShellExec: false,
   allowReboot: true,
   allowRollouts: true,
@@ -887,11 +944,39 @@ const MCP_SETTINGS_DEFAULTS: McpSettingsValues = {
 export const MCP_SETTINGS_PREFIX = "mcp.";
 
 export async function getMcpSettings(): Promise<McpSettingsValues> {
-  return readGroup(MCP_SETTINGS_DEFAULTS, MCP_SETTINGS_PREFIX);
+  const keys = Object.keys(MCP_SETTINGS_DEFAULTS).map((name) => `${MCP_SETTINGS_PREFIX}${name}`);
+  const rows = await prisma.setting.findMany({ where: { key: { in: keys } } });
+  const merged = mergeGroup(MCP_SETTINGS_DEFAULTS, MCP_SETTINGS_PREFIX, rows);
+  const hasExplicitPermissions = rows.some(
+    (row) => row.key === `${MCP_SETTINGS_PREFIX}permissions` && Array.isArray(row.value),
+  );
+  const permissions = resolveGlobalPermissions({
+    permissions: hasExplicitPermissions ? merged.permissions : null,
+    allowShellExec: merged.allowShellExec,
+    allowReboot: merged.allowReboot,
+    allowRollouts: merged.allowRollouts,
+    allowHostScaling: merged.allowHostScaling,
+  });
+  return {
+    enabled: merged.enabled,
+    permissions,
+    ...deriveLegacyGuardrails(permissions),
+  };
 }
 
 export async function updateMcpSettings(patch: Partial<McpSettingsValues>): Promise<void> {
-  await writeGroup(patch, MCP_SETTINGS_PREFIX);
+  const toWrite: Partial<StoredMcpSettings> = {};
+  if (patch.enabled !== undefined) toWrite.enabled = patch.enabled;
+  if (patch.permissions !== undefined) {
+    toWrite.permissions = [...patch.permissions];
+    Object.assign(toWrite, deriveLegacyGuardrails(patch.permissions));
+  } else {
+    if (patch.allowShellExec !== undefined) toWrite.allowShellExec = patch.allowShellExec;
+    if (patch.allowReboot !== undefined) toWrite.allowReboot = patch.allowReboot;
+    if (patch.allowRollouts !== undefined) toWrite.allowRollouts = patch.allowRollouts;
+    if (patch.allowHostScaling !== undefined) toWrite.allowHostScaling = patch.allowHostScaling;
+  }
+  await writeGroup(toWrite, MCP_SETTINGS_PREFIX);
 }
 
 // ---------------------------------------------------------------------------

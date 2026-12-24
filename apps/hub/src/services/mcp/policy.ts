@@ -1,31 +1,29 @@
-import type { McpSettingsValues, McpTokenScope } from "@magnemite/db";
+import {
+  type McpPermissionId,
+  type McpSettingsValues,
+  isReadOnlyPermission,
+  permissionLabel,
+} from "@magnemite/db";
 
 /**
- * What a tool needs from the caller's token and from Settings -> MCP before it
- * may run.
+ * Granular permission enforcement for MCP tools.
  *
- * Kept as a narrow discriminated union rather than ad-hoc booleans inside each
- * handler so `tools/list` and `tools/call` always agree on the exact same
- * decision — a tool the policy refuses is neither advertised nor executable.
+ * Effective access is the intersection of:
+ *   1. `settings.enabled` (master switch in Settings -> MCP)
+ *   2. `settings.permissions` (global permission ceiling ticked in Settings -> MCP)
+ *   3. `tokenPermissions` (per-token checkboxes, or scope defaults for legacy tokens)
+ *
+ * A single call may require multiple permissions (for example, creating a SHELL
+ * schedule requires both `schedules.manage` and `devices.exec` so disabling
+ * shell execution cannot be bypassed by scheduling a command).
  */
-export type ToolAccess =
-  | "read"
-  | "operator"
-  | "operator:reboot"
-  | "operator:rollout"
-  | "operator:host_scale"
-  | "operator:exec";
 
 export type PolicyDecision = { allowed: true } | { allowed: false; reason: string };
 
-/**
- * Whether a token of `scope` may invoke a tool requiring `access` under the
- * fleet's current MCP settings.
- */
-export function checkToolAccess(
-  access: ToolAccess,
-  scope: McpTokenScope,
-  settings: McpSettingsValues,
+export function checkPermissions(
+  required: McpPermissionId | readonly McpPermissionId[],
+  tokenPermissions: readonly McpPermissionId[],
+  settings: Pick<McpSettingsValues, "enabled" | "permissions">,
 ): PolicyDecision {
   if (!settings.enabled) {
     return {
@@ -34,54 +32,51 @@ export function checkToolAccess(
     };
   }
 
-  if (access === "read") return { allowed: true };
+  const list = Array.isArray(required) ? required : [required];
+  const globalSet = new Set<McpPermissionId>(settings.permissions);
+  const tokenSet = new Set<McpPermissionId>(tokenPermissions);
 
-  if (scope !== "OPERATOR") {
-    return {
-      allowed: false,
-      reason: "This tool requires an Operator MCP token (current token is Read-only).",
-    };
+  for (const perm of list) {
+    if (!globalSet.has(perm)) {
+      return {
+        allowed: false,
+        reason: `Permission "${perm}" (${permissionLabel(perm)}) is disabled globally in Settings -> MCP.`,
+      };
+    }
+    if (!tokenSet.has(perm)) {
+      return {
+        allowed: false,
+        reason: `This MCP token does not have the "${perm}" (${permissionLabel(perm)}) permission.`,
+      };
+    }
   }
 
-  switch (access) {
-    case "operator":
-      return { allowed: true };
-    case "operator:reboot":
-      return settings.allowReboot
-        ? { allowed: true }
-        : {
-            allowed: false,
-            reason: "Reboots over MCP are disabled in Settings -> MCP.",
-          };
-    case "operator:rollout":
-      return settings.allowRollouts
-        ? { allowed: true }
-        : {
-            allowed: false,
-            reason: "Rollouts and config pushes over MCP are disabled in Settings -> MCP.",
-          };
-    case "operator:host_scale":
-      return settings.allowHostScaling
-        ? { allowed: true }
-        : {
-            allowed: false,
-            reason: "Host scaling and converge over MCP are disabled in Settings -> MCP.",
-          };
-    case "operator:exec":
-      return settings.allowShellExec
-        ? { allowed: true }
-        : {
-            allowed: false,
-            reason:
-              "Shell commands over MCP are disabled in Settings -> MCP. Enable 'Allow shell commands' to run exec_device.",
-          };
-  }
+  return { allowed: true };
 }
 
 /**
- * Every non-read tool writes an AuditLog entry with the token's label so an
- * operator can always see what an AI client touched.
+ * Every call requiring at least one non-read permission writes an AuditLog
+ * entry with the token's label so operators can see every action an AI took.
  */
-export function requiresAudit(access: ToolAccess): boolean {
-  return access !== "read";
+export function requiresAudit(required: McpPermissionId | readonly McpPermissionId[]): boolean {
+  const list = Array.isArray(required) ? required : [required];
+  return list.some((perm) => !isReadOnlyPermission(perm));
+}
+
+/** Maps a ScheduleAction to the underlying capability permission it exercises. */
+export function permissionForScheduleAction(action: string): McpPermissionId | null {
+  switch (action) {
+    case "SHELL":
+      return "devices.exec";
+    case "REBOOT":
+      return "devices.reboot";
+    case "DEPLOY":
+      return "rollouts.deploy";
+    case "SET_INSTANCES":
+    case "ADD_INSTANCES":
+    case "REMOVE_INSTANCES":
+      return "hosts.scale";
+    default:
+      return null;
+  }
 }

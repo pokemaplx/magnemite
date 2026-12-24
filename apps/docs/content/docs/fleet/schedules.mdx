@@ -1,0 +1,62 @@
+---
+title: Schedules
+description: Run shell commands, staggered box reboots, container scaling, or app deploys once or on a cron schedule in an explicit timezone.
+icon: CalendarClock
+---
+
+The **Schedule** page lets operators automate actions that otherwise have to be
+triggered by hand — once at a chosen date/time, or recurring on a 5-field cron
+expression in an explicit IANA timezone.
+
+## Actions & targets
+
+| Applies to | Action                                        | Allowed targets                     | Recurring?     |
+| ---------- | --------------------------------------------- | ----------------------------------- | -------------- |
+| **Box**    | `SHELL` (root shell, pool of 8)               | Fleet, Group, Host (boxes), Devices | Yes (≥ 5 min)  |
+| **Box**    | `REBOOT` (staggered: 10 boxes every 5 s)      | Fleet, Group, Host (boxes), Devices | Yes (≥ 1 hour) |
+| **Box**    | `DEPLOY` (`LATEST` approved / `PINNED` build) | Fleet, Group, Host (boxes), Devices | Latest only    |
+| **Host**   | `SHELL`                                       | One host, All hosts                 | Yes (≥ 5 min)  |
+| **Host**   | `SET_INSTANCES` (0–64 containers + converge)  | One host                            | Yes (≥ 1 hour) |
+| **Host**   | `ADD_INSTANCES` / `REMOVE_INSTANCES`          | One host                            | One-shot only  |
+
+Relative instance changes (`ADD` / `REMOVE`) and `PINNED` builds are one-shot
+only so a recurring schedule can never drift to 0/64 containers or downgrade a
+fleet after a newer release ships.
+
+## Safety refusals
+
+- **Missed runs never fire late.** If the hub was offline past the 15-minute
+  misfire grace, one `MISSED` run is recorded and the cursor advances to the
+  next future occurrence.
+- **Startup hold.** Schedules wait out `monitor.startupGraceSeconds` after hub
+  boot so a deploy or `tsx watch` restart never collides with reconnecting
+  sockets.
+- **Empty targets never widen.** An empty group or deleted device list records
+  `SKIPPED` instead of widening to the fleet.
+- **No downgrades.** `DEPLOY` drops boxes already running a strictly newer
+  version.
+- **Reboots spare busy boxes and quiet monitoring.** Boxes with an active
+  install, agent update, config push, or maintenance window are skipped, and
+  successful scheduled reboots tell monitoring and auto log-capture to honour
+  the reboot grace window.
+- **Global pause & 30-minute deadline.** **Pause all** records due runs as
+  `SKIPPED` and advances their cursor. Any run still executing past 30 minutes
+  stops remaining targets cleanly.
+- **No automatic retry after a hub crash.** Runs still marked `RUNNING` at boot
+  are reaped as `FAILED` and never re-run.
+
+## Timezones & DST
+
+Every schedule stores an explicit IANA timezone (defaulting to the browser's).
+Classic 5-field crontab OR rules apply between day-of-month and day-of-week;
+6/7-field expressions and `@reboot` are rejected. Nonexistent spring-forward
+DST wall-clock times (such as `01:30` on the spring transition day in
+`Europe/Lisbon`) are rejected on save; fall-back overlaps run once.
+
+## Notifications & history
+
+Failure notifications are opt-in per schedule (**Notify on failure**) and route
+through **Settings → Notifications** (`scheduleFailed`), alerting once on a
+transition into `FAILED`, `PARTIAL`, or `MISSED` until the schedule succeeds
+again. Run history is retained for 30 days and survives deleting a schedule;
+command output is hidden from Viewer accounts.

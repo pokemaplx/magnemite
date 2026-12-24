@@ -167,6 +167,14 @@ Seeded rules are written disabled and only when the table is empty. Keep it
 that way — an upgrade that starts rebooting boxes is the worst possible
 version of this feature.
 
+## Schedules
+
+`apps/hub/src/services/schedules.ts` runs its own 5-second loop (separate from
+`scheduler.ts`) with the same defensive posture as monitoring: missed firings
+past 15 minutes record one `MISSED` run and never execute late; startup waits
+out `monitor.startupGraceSeconds` because of `tsx watch`; empty target sets
+never widen to the fleet (`createRollout` refuses an explicit `deviceIds: []`).
+
 ## Version sources
 
 Feeds are rows in the database, not config. Two things surprise people:

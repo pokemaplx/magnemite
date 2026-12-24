@@ -3,6 +3,8 @@ import {
   type MonitorLevel,
   type NotifyEventId,
   type RolloutMode,
+  SCHEDULE_ROLLOUT_NOTE,
+  type ScheduleRunState,
   prisma,
 } from "@magnemite/db";
 import { LEVEL_ICON, type Notice, type NoticeField, clamp } from "./alerts.js";
@@ -153,6 +155,9 @@ function rolloutSubject(rollout: LoadedRollout): string {
 
 function startedBy(rollout: LoadedRollout): string {
   if (rollout.mode === "AUTO") return "auto-update";
+  if (rollout.note?.startsWith(SCHEDULE_ROLLOUT_NOTE)) {
+    return `Schedule “${rollout.note.slice(SCHEDULE_ROLLOUT_NOTE.length)}”`;
+  }
   return rollout.createdBy ? rollout.createdBy.name || rollout.createdBy.email : "";
 }
 
@@ -665,4 +670,33 @@ export function announceAgentUpdateFailed(
       footer: "agent",
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Schedules
+// ---------------------------------------------------------------------------
+
+/** A schedule run failed, partially failed, or was missed while the hub was down. */
+export function announceScheduleFailed(run: {
+  scheduleId: string;
+  scheduleName: string;
+  runId: string;
+  state: ScheduleRunState;
+  summary: string | null;
+  error: string | null;
+}): void {
+  fire("scheduleFailed", () =>
+    notice({
+      level: run.state === "FAILED" ? "CRITICAL" : "WARN",
+      title: `Schedule “${run.scheduleName}” ${run.state.toLowerCase()}`,
+      fields: [
+        { name: "State", value: run.state },
+        { name: "Summary", value: run.summary ?? "" },
+        { name: "Error", value: run.error ? clamp(run.error, 300) : "" },
+      ],
+      path: `/schedule/${run.scheduleId}`,
+      tag: `schedule:${run.scheduleId}`,
+      footer: "schedule",
+    }),
+  );
 }

@@ -1,5 +1,5 @@
-import type { McpSettingsValues, McpTokenScope } from "@magnemite/db";
-import { checkToolAccess, type ToolAccess } from "./policy.js";
+import type { McpPermissionId, McpSettingsValues, McpTokenScope } from "@magnemite/db";
+import { checkPermissions } from "./policy.js";
 
 /**
  * Stateless Streamable HTTP JSON-RPC 2.0 dispatcher for Model Context Protocol.
@@ -7,7 +7,7 @@ import { checkToolAccess, type ToolAccess } from "./policy.js";
  * Implements the MCP Streamable HTTP wire format (2025-03-26 / 2025-06-18 /
  * 2025-11-25, plus 2024-11-05 fallback) without pulling an external transport
  * server into the Fastify hub. Everything here is pure data in / data out,
- * which makes both unit testing and auth/guardrail enforcement straightforward.
+ * which makes both unit testing and granular permission enforcement straightforward.
  */
 
 export const SUPPORTED_PROTOCOL_VERSIONS = [
@@ -48,20 +48,26 @@ export type McpAuthContext = {
   tokenLabel: string;
   tokenPrefix: string;
   scope: McpTokenScope;
+  tokenPermissions: McpPermissionId[];
   settings: McpSettingsValues;
 };
 
 export type McpToolDefinition = {
   name: string;
   description: string;
-  access: ToolAccess;
+  /** Base permission required to see and invoke this tool. */
+  permission: McpPermissionId;
   /** JSON Schema for the tool's input object. */
   inputSchema: Record<string, unknown>;
   /**
-   * Optional fine-grained check for tools whose guardrail depends on an
-   * argument (e.g., `rotom_device_action` with `action: "reboot"`).
+   * Optional dynamic permission resolver for tools whose required permissions
+   * depend on arguments or database state (e.g. `rotom_device_action` reboot,
+   * or creating/running a SHELL schedule requiring `devices.exec`).
    */
-  resolveAccess?: (args: Record<string, unknown>) => ToolAccess;
+  resolvePermissions?: (
+    args: Record<string, unknown>,
+    ctx: McpAuthContext,
+  ) => readonly McpPermissionId[] | Promise<readonly McpPermissionId[]>;
   /** Hints for MCP clients (readOnlyHint, destructiveHint, idempotentHint). */
   annotations?: {
     readOnlyHint?: boolean;
@@ -77,6 +83,7 @@ export type McpResourceDefinition = {
   name: string;
   description: string;
   mimeType: string;
+  permission: McpPermissionId;
   read: (ctx: McpAuthContext) => Promise<string>;
 };
 
@@ -88,7 +95,7 @@ export type McpServerConfig = {
   resources: McpResourceDefinition[];
   onToolCall?: (event: {
     tool: McpToolDefinition;
-    access: ToolAccess;
+    permissions: readonly McpPermissionId[];
     args: Record<string, unknown>;
     ctx: McpAuthContext;
     ok: boolean;
@@ -155,7 +162,6 @@ export async function dispatchMessage(
   const id: JsonRpcId = hasId ? (raw.id as JsonRpcId) : null;
   const params = isObject(raw.params) ? raw.params : {};
 
-  // Notifications carry no `id` and expect no JSON-RPC response.
   if (!hasId || raw.method.startsWith("notifications/")) {
     return null;
   }
@@ -187,10 +193,12 @@ export async function dispatchMessage(
     }
 
     case "tools/list": {
-      // Only advertise tools this token + guardrail configuration can actually
-      // invoke, so clients don't waste turns attempting forbidden actions.
+      // Only advertise tools allowed by both the global Settings ceiling and
+      // this token's own checked permissions.
       const visible = server.tools
-        .filter((tool) => checkToolAccess(tool.access, ctx.scope, ctx.settings).allowed)
+        .filter(
+          (tool) => checkPermissions(tool.permission, ctx.tokenPermissions, ctx.settings).allowed,
+        )
         .map((tool) => ({
           name: tool.name,
           description: tool.description,
@@ -212,13 +220,26 @@ export async function dispatchMessage(
       }
 
       const args = isObject(params.arguments) ? params.arguments : {};
-      const effectiveAccess = tool.resolveAccess ? tool.resolveAccess(args) : tool.access;
-      const decision = checkToolAccess(effectiveAccess, ctx.scope, ctx.settings);
+      let requiredPermissions: readonly McpPermissionId[] = [tool.permission];
+      try {
+        if (tool.resolvePermissions) {
+          requiredPermissions = await tool.resolvePermissions(args, ctx);
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: textResult({ error: message }, true),
+        };
+      }
+
+      const decision = checkPermissions(requiredPermissions, ctx.tokenPermissions, ctx.settings);
 
       if (!decision.allowed) {
         await server.onToolCall?.({
           tool,
-          access: effectiveAccess,
+          permissions: requiredPermissions,
           args,
           ctx,
           ok: false,
@@ -235,7 +256,7 @@ export async function dispatchMessage(
         const result = await tool.handler(args, ctx);
         await server.onToolCall?.({
           tool,
-          access: effectiveAccess,
+          permissions: requiredPermissions,
           args,
           ctx,
           ok: !result.isError,
@@ -246,7 +267,7 @@ export async function dispatchMessage(
         const message = err instanceof Error ? err.message : String(err);
         await server.onToolCall?.({
           tool,
-          access: effectiveAccess,
+          permissions: requiredPermissions,
           args,
           ctx,
           ok: false,
@@ -261,18 +282,15 @@ export async function dispatchMessage(
     }
 
     case "resources/list": {
-      return {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          resources: server.resources.map((resource) => ({
-            uri: resource.uri,
-            name: resource.name,
-            description: resource.description,
-            mimeType: resource.mimeType,
-          })),
-        },
-      };
+      const visible = server.resources
+        .filter((r) => checkPermissions(r.permission, ctx.tokenPermissions, ctx.settings).allowed)
+        .map((resource) => ({
+          uri: resource.uri,
+          name: resource.name,
+          description: resource.description,
+          mimeType: resource.mimeType,
+        }));
+      return { jsonrpc: "2.0", id, result: { resources: visible } };
     }
 
     case "resources/templates/list": {
@@ -284,6 +302,10 @@ export async function dispatchMessage(
       const resource = server.resources.find((entry) => entry.uri === uri);
       if (!resource) {
         return errorResponse(id, JSON_RPC_ERRORS.INVALID_PARAMS, `Unknown resource: ${uri}`);
+      }
+      const decision = checkPermissions(resource.permission, ctx.tokenPermissions, ctx.settings);
+      if (!decision.allowed) {
+        return errorResponse(id, JSON_RPC_ERRORS.INVALID_PARAMS, decision.reason);
       }
       try {
         const text = await resource.read(ctx);
@@ -313,11 +335,6 @@ export async function dispatchMessage(
   }
 }
 
-/**
- * Handles either a single JSON-RPC message or a JSON-RPC batch array.
- * Returns `{ status: 202 }` when every message in the payload was a
- * notification, or `{ status: 200, body }` otherwise.
- */
 export async function handleMcpPayload(
   payload: unknown,
   server: McpServerConfig,

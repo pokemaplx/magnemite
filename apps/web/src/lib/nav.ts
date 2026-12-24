@@ -1,6 +1,7 @@
 import {
   Activity,
   Binoculars,
+  CalendarClock,
   LayoutGrid,
   Package,
   Rocket,
@@ -38,6 +39,7 @@ export const NAV_SECTIONS: { label?: string; links: NavLink[] }[] = [
     label: "System",
     links: [
       { href: "/monitoring", label: "Monitoring", icon: Binoculars, shortcut: "nav.monitoring" },
+      { href: "/schedule", label: "Schedule", icon: CalendarClock, shortcut: "nav.schedule" },
       { href: "/status", label: "Status", icon: Activity, shortcut: "nav.status" },
       { href: "/settings", label: "Settings", icon: Settings, shortcut: "nav.settings" },
     ],

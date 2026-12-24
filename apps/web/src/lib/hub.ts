@@ -415,6 +415,16 @@ export const hub = {
   }) => call<{ batchId: string; rows: number }>("/internal/boxes/enroll", input),
   /** Every adb public key the fleet uses, for preseeding a golden image. */
   adbKeys: () => call<{ keys: string }>("/internal/boxes/adb-keys", undefined, "GET"),
+  /** Trigger a schedule immediately; returns as soon as the run is launched. */
+  runSchedule: (
+    id: string,
+    actor?: { requestedById?: string | null; requestedByEmail?: string | null },
+  ) => call<{ runId: string }>(`/internal/schedules/${id}/run`, actor ?? {}),
+  /** Abort any in-flight run owned by this schedule (used before deletion). */
+  stopSchedule: (id: string) => call<{ stopped: boolean }>(`/internal/schedules/${id}/stop`),
+  /** Abort a specific in-flight schedule run. */
+  stopScheduleRun: (runId: string) =>
+    call<{ stopped: boolean }>(`/internal/schedule-runs/${runId}/stop`),
 };
 
 /** What a sweep found, as the dialog polls it. */

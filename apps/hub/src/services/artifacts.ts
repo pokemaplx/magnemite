@@ -214,15 +214,20 @@ export async function pruneArtifacts(keepLatest = 3) {
     });
 
     for (const version of versions.slice(keepLatest)) {
-      const inUse = await prisma.job.count({
-        where: {
-          rollout: { appVersionId: version.id },
-          state: {
-            in: ["QUEUED", "DISPATCHED", "DOWNLOADING", "EXTRACTING", "INSTALLING", "VERIFYING"],
+      const [inUse, pinnedBySchedule] = await Promise.all([
+        prisma.job.count({
+          where: {
+            rollout: { appVersionId: version.id },
+            state: {
+              in: ["QUEUED", "DISPATCHED", "DOWNLOADING", "EXTRACTING", "INSTALLING", "VERIFYING"],
+            },
           },
-        },
-      });
-      if (inUse > 0) continue;
+        }),
+        prisma.schedule.count({
+          where: { enabled: true, appVersionId: version.id },
+        }),
+      ]);
+      if (inUse > 0 || pinnedBySchedule > 0) continue;
 
       await fs.rm(version.artifactPath!, { force: true });
       await prisma.appVersion.update({

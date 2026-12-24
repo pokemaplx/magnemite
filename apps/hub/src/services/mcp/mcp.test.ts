@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { McpSettingsValues } from "@magnemite/db";
-import { checkToolAccess, requiresAudit, type ToolAccess } from "./policy.js";
+import {
+  ALL_MCP_PERMISSIONS,
+  DEFAULT_GLOBAL_MCP_PERMISSIONS,
+  READ_ONLY_MCP_PERMISSIONS,
+  type McpPermissionId,
+  type McpSettingsValues,
+  deriveLegacyGuardrails,
+  resolveTokenPermissions,
+} from "@magnemite/db";
+import { checkPermissions, permissionForScheduleAction, requiresAudit } from "./policy.js";
 import {
   DEFAULT_PROTOCOL_VERSION,
   JSON_RPC_ERRORS,
@@ -11,37 +19,34 @@ import {
   textResult,
 } from "./protocol.js";
 
-const ALL_ON: McpSettingsValues = {
-  enabled: true,
-  allowShellExec: true,
-  allowReboot: true,
-  allowRollouts: true,
-  allowHostScaling: true,
-};
+function makeSettings(permissions: readonly McpPermissionId[], enabled = true): McpSettingsValues {
+  return {
+    enabled,
+    permissions: [...permissions],
+    ...deriveLegacyGuardrails(permissions),
+  };
+}
 
-const DEFAULT_ENABLED: McpSettingsValues = {
-  enabled: true,
-  allowShellExec: false,
-  allowReboot: true,
-  allowRollouts: true,
-  allowHostScaling: true,
-};
+const ALL_ON = makeSettings(ALL_MCP_PERMISSIONS, true);
+const DEFAULT_ENABLED = makeSettings(DEFAULT_GLOBAL_MCP_PERMISSIONS, true);
 
 function makeCtx(
-  scope: "READ_ONLY" | "OPERATOR",
+  tokenPermissions: readonly McpPermissionId[],
   settings: McpSettingsValues = DEFAULT_ENABLED,
+  scope: "READ_ONLY" | "OPERATOR" = "OPERATOR",
 ): McpAuthContext {
   return {
     tokenId: "tok_1",
     tokenLabel: "test-client",
     tokenPrefix: "mgm_12345678",
     scope,
+    tokenPermissions: [...tokenPermissions],
     settings,
   };
 }
 
 function makeServer(
-  auditLog: { tool: string; access: ToolAccess; ok: boolean }[],
+  auditLog: { tool: string; permissions: readonly McpPermissionId[]; ok: boolean }[],
 ): McpServerConfig {
   return {
     name: "magnemite",
@@ -51,29 +56,44 @@ function makeServer(
       {
         name: "fleet_summary",
         description: "read summary",
-        access: "read",
+        permission: "devices.read",
         inputSchema: { type: "object", properties: {} },
         handler: async () => textResult({ online: 5 }),
       },
       {
         name: "rotom_device_action",
         description: "rotom action",
-        access: "operator",
-        resolveAccess: (args) => (args.action === "reboot" ? "operator:reboot" : "operator"),
+        permission: "monitoring.rotom",
+        resolvePermissions: (args) =>
+          args.action === "reboot" ? ["devices.reboot"] : ["monitoring.rotom"],
         inputSchema: { type: "object", properties: { action: { type: "string" } } },
         handler: async (args) => textResult({ ran: args.action }),
       },
       {
+        name: "create_schedule",
+        description: "create schedule",
+        permission: "schedules.manage",
+        resolvePermissions: (args) => {
+          const perms: McpPermissionId[] = ["schedules.manage"];
+          const actionPerm =
+            typeof args.action === "string" ? permissionForScheduleAction(args.action) : null;
+          if (actionPerm) perms.push(actionPerm);
+          return perms;
+        },
+        inputSchema: { type: "object", properties: { action: { type: "string" } } },
+        handler: async (args) => textResult({ scheduled: args.action }),
+      },
+      {
         name: "exec_device",
         description: "run shell",
-        access: "operator:exec",
+        permission: "devices.exec",
         inputSchema: { type: "object", properties: { command: { type: "string" } } },
         handler: async (args) => textResult({ output: `ran:${String(args.command)}` }),
       },
       {
         name: "failing_tool",
         description: "throws",
-        access: "operator",
+        permission: "devices.manage",
         inputSchema: { type: "object", properties: {} },
         handler: async () => {
           throw new Error("box is offline");
@@ -83,77 +103,61 @@ function makeServer(
     resources: [
       {
         uri: "magnemite://fleet/summary",
+        permission: "devices.read",
         name: "Fleet summary",
         description: "summary",
         mimeType: "application/json",
         read: async () => JSON.stringify({ online: 5 }),
       },
     ],
-    onToolCall: ({ tool, access, ok }) => {
-      auditLog.push({ tool: tool.name, access, ok });
+    onToolCall: ({ tool, permissions, ok }) => {
+      auditLog.push({ tool: tool.name, permissions, ok });
     },
   };
 }
 
 // ---------------------------------------------------------------------------
-// Policy
+// Policy & granular permissions
 // ---------------------------------------------------------------------------
 
-test("master switch off refuses every access tier", () => {
-  const off: McpSettingsValues = { ...ALL_ON, enabled: false };
-  for (const access of [
-    "read",
-    "operator",
-    "operator:reboot",
-    "operator:rollout",
-    "operator:host_scale",
-    "operator:exec",
-  ] as const) {
-    assert.equal(checkToolAccess(access, "READ_ONLY", off).allowed, false);
-    assert.equal(checkToolAccess(access, "OPERATOR", off).allowed, false);
+test("master switch off refuses every permission", () => {
+  const off = makeSettings(ALL_MCP_PERMISSIONS, false);
+  for (const perm of ALL_MCP_PERMISSIONS) {
+    assert.equal(checkPermissions(perm, ALL_MCP_PERMISSIONS, off).allowed, false);
   }
 });
 
-test("read-only tokens only pass read access even when all guardrails are on", () => {
-  assert.equal(checkToolAccess("read", "READ_ONLY", ALL_ON).allowed, true);
-  for (const access of [
-    "operator",
-    "operator:reboot",
-    "operator:rollout",
-    "operator:host_scale",
-    "operator:exec",
-  ] as const) {
-    assert.equal(checkToolAccess(access, "READ_ONLY", ALL_ON).allowed, false);
+test("effective permissions are the intersection of global ceiling and token checkboxes", () => {
+  // Globally enabled, token only has devices.read + schedules.read.
+  const customToken: McpPermissionId[] = ["devices.read", "schedules.read"];
+  assert.equal(checkPermissions("devices.read", customToken, ALL_ON).allowed, true);
+  assert.equal(checkPermissions("schedules.read", customToken, ALL_ON).allowed, true);
+  assert.equal(checkPermissions("devices.reboot", customToken, ALL_ON).allowed, false);
+
+  // Token has devices.exec, but global ceiling does not (default).
+  assert.equal(
+    checkPermissions("devices.exec", ALL_MCP_PERMISSIONS, DEFAULT_ENABLED).allowed,
+    false,
+  );
+  assert.equal(checkPermissions("devices.exec", ALL_MCP_PERMISSIONS, ALL_ON).allowed, true);
+});
+
+test("legacy tokens without explicit permissions fall back to scope", () => {
+  assert.deepEqual(resolveTokenPermissions("READ_ONLY", null), [...READ_ONLY_MCP_PERMISSIONS]);
+  assert.deepEqual(resolveTokenPermissions("OPERATOR", null), [...ALL_MCP_PERMISSIONS]);
+  assert.deepEqual(resolveTokenPermissions("OPERATOR", ["devices.read", "schedules.read"]), [
+    "devices.read",
+    "schedules.read",
+  ]);
+});
+
+test("read-only permissions skip audit while write/sensitive permissions require audit", () => {
+  for (const perm of READ_ONLY_MCP_PERMISSIONS) {
+    assert.equal(requiresAudit(perm), false);
   }
-});
-
-test("operator tokens obey each individual guardrail toggle", () => {
-  assert.equal(checkToolAccess("operator", "OPERATOR", DEFAULT_ENABLED).allowed, true);
-  assert.equal(checkToolAccess("operator:exec", "OPERATOR", DEFAULT_ENABLED).allowed, false);
-  assert.equal(checkToolAccess("operator:exec", "OPERATOR", ALL_ON).allowed, true);
-
-  assert.equal(
-    checkToolAccess("operator:reboot", "OPERATOR", { ...ALL_ON, allowReboot: false }).allowed,
-    false,
-  );
-  assert.equal(
-    checkToolAccess("operator:rollout", "OPERATOR", { ...ALL_ON, allowRollouts: false }).allowed,
-    false,
-  );
-  assert.equal(
-    checkToolAccess("operator:host_scale", "OPERATOR", { ...ALL_ON, allowHostScaling: false })
-      .allowed,
-    false,
-  );
-});
-
-test("every non-read access tier requires auditing", () => {
-  assert.equal(requiresAudit("read"), false);
-  assert.equal(requiresAudit("operator"), true);
-  assert.equal(requiresAudit("operator:reboot"), true);
-  assert.equal(requiresAudit("operator:rollout"), true);
-  assert.equal(requiresAudit("operator:host_scale"), true);
-  assert.equal(requiresAudit("operator:exec"), true);
+  assert.equal(requiresAudit("devices.exec"), true);
+  assert.equal(requiresAudit("rollouts.config_read"), true);
+  assert.equal(requiresAudit(["schedules.read", "schedules.manage"]), true);
 });
 
 // ---------------------------------------------------------------------------
@@ -162,7 +166,7 @@ test("every non-read access tier requires auditing", () => {
 
 test("initialize negotiates supported versions and falls back on unknown ones", async () => {
   const server = makeServer([]);
-  const ctx = makeCtx("READ_ONLY");
+  const ctx = makeCtx(READ_ONLY_MCP_PERMISSIONS);
 
   const supported = await handleMcpPayload(
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } },
@@ -192,18 +196,18 @@ test("notifications return 202 with no response body", async () => {
   const res = await handleMcpPayload(
     { jsonrpc: "2.0", method: "notifications/initialized" },
     server,
-    makeCtx("READ_ONLY"),
+    makeCtx(READ_ONLY_MCP_PERMISSIONS),
   );
   assert.equal(res.status, 202);
 });
 
-test("tools/list filters tools by token scope and active guardrails", async () => {
+test("tools/list filters tools by granular global and per-token permissions", async () => {
   const server = makeServer([]);
 
   const readOnly = await handleMcpPayload(
     { jsonrpc: "2.0", id: 1, method: "tools/list" },
     server,
-    makeCtx("READ_ONLY", ALL_ON),
+    makeCtx(READ_ONLY_MCP_PERMISSIONS, ALL_ON, "READ_ONLY"),
   );
   assert.equal(readOnly.status, 200);
   const roNames = (readOnly.body as { result: { tools: { name: string }[] } }).result.tools.map(
@@ -211,92 +215,64 @@ test("tools/list filters tools by token scope and active guardrails", async () =
   );
   assert.deepEqual(roNames, ["fleet_summary"]);
 
+  // Default global settings exclude devices.exec, so exec_device is hidden.
   const opNoShell = await handleMcpPayload(
     { jsonrpc: "2.0", id: 2, method: "tools/list" },
     server,
-    makeCtx("OPERATOR", DEFAULT_ENABLED),
+    makeCtx(ALL_MCP_PERMISSIONS, DEFAULT_ENABLED),
   );
   assert.equal(opNoShell.status, 200);
   const opNoShellNames = (
     opNoShell.body as { result: { tools: { name: string }[] } }
   ).result.tools.map((t) => t.name);
-  assert.deepEqual(opNoShellNames, ["fleet_summary", "rotom_device_action", "failing_tool"]);
-
-  const opAll = await handleMcpPayload(
-    { jsonrpc: "2.0", id: 3, method: "tools/list" },
-    server,
-    makeCtx("OPERATOR", ALL_ON),
-  );
-  assert.equal(opAll.status, 200);
-  const opAllNames = (opAll.body as { result: { tools: { name: string }[] } }).result.tools.map(
-    (t) => t.name,
-  );
-  assert.deepEqual(opAllNames, [
+  assert.deepEqual(opNoShellNames, [
     "fleet_summary",
     "rotom_device_action",
-    "exec_device",
+    "create_schedule",
     "failing_tool",
   ]);
 });
 
-test("tools/call enforces policy, resolveAccess, and audits both allowed and denied calls", async () => {
-  const audit: { tool: string; access: ToolAccess; ok: boolean }[] = [];
+test("creating a SHELL schedule cannot bypass disabled devices.exec", async () => {
+  const audit: { tool: string; permissions: readonly McpPermissionId[]; ok: boolean }[] = [];
   const server = makeServer(audit);
 
-  // Calling exec_device when allowShellExec is false is refused even by an Operator token.
-  const deniedShell = await handleMcpPayload(
+  // Token has schedules.manage, but global ceiling omits devices.exec.
+  const denied = await handleMcpPayload(
     {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "exec_device", arguments: { command: "id" } },
+      params: { name: "create_schedule", arguments: { action: "SHELL" } },
     },
     server,
-    makeCtx("OPERATOR", DEFAULT_ENABLED),
+    makeCtx(ALL_MCP_PERMISSIONS, DEFAULT_ENABLED),
   );
-  assert.equal(deniedShell.status, 200);
-  assert.equal((deniedShell.body as { result: { isError?: boolean } }).result.isError, true);
+  assert.equal(denied.status, 200);
+  assert.equal((denied.body as { result: { isError?: boolean } }).result.isError, true);
 
-  // rotom_device_action with action: "reboot" checks allowReboot, while "restart" does not.
-  const noReboot = { ...ALL_ON, allowReboot: false };
-  const deniedReboot = await handleMcpPayload(
+  // Reboot schedule is allowed because both schedules.manage and devices.reboot are ticked.
+  const allowed = await handleMcpPayload(
     {
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "rotom_device_action", arguments: { action: "reboot" } },
+      params: { name: "create_schedule", arguments: { action: "REBOOT" } },
     },
     server,
-    makeCtx("OPERATOR", noReboot),
+    makeCtx(ALL_MCP_PERMISSIONS, DEFAULT_ENABLED),
   );
-  assert.equal(deniedReboot.status, 200);
-  assert.equal((deniedReboot.body as { result: { isError?: boolean } }).result.isError, true);
-
-  const allowedRestart = await handleMcpPayload(
-    {
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: { name: "rotom_device_action", arguments: { action: "restart" } },
-    },
-    server,
-    makeCtx("OPERATOR", noReboot),
-  );
-  assert.equal(allowedRestart.status, 200);
-  assert.equal(
-    (allowedRestart.body as { result: { isError?: boolean } }).result.isError,
-    undefined,
-  );
+  assert.equal(allowed.status, 200);
+  assert.equal((allowed.body as { result: { isError?: boolean } }).result.isError, undefined);
 
   assert.deepEqual(audit, [
-    { tool: "exec_device", access: "operator:exec", ok: false },
-    { tool: "rotom_device_action", access: "operator:reboot", ok: false },
-    { tool: "rotom_device_action", access: "operator", ok: true },
+    { tool: "create_schedule", permissions: ["schedules.manage", "devices.exec"], ok: false },
+    { tool: "create_schedule", permissions: ["schedules.manage", "devices.reboot"], ok: true },
   ]);
 });
 
 test("handler exceptions surface as MCP tool errors without crashing the request", async () => {
-  const audit: { tool: string; access: ToolAccess; ok: boolean }[] = [];
+  const audit: { tool: string; permissions: readonly McpPermissionId[]; ok: boolean }[] = [];
   const server = makeServer(audit);
 
   const res = await handleMcpPayload(
@@ -307,7 +283,7 @@ test("handler exceptions surface as MCP tool errors without crashing the request
       params: { name: "failing_tool", arguments: {} },
     },
     server,
-    makeCtx("OPERATOR", ALL_ON),
+    makeCtx(ALL_MCP_PERMISSIONS, ALL_ON),
   );
   assert.equal(res.status, 200);
   const body = res.body as { result: { isError?: boolean; content: { text: string }[] } };
@@ -316,9 +292,9 @@ test("handler exceptions surface as MCP tool errors without crashing the request
   assert.equal(audit[0]?.ok, false);
 });
 
-test("resources/list, resources/read, batches, and unknown methods follow JSON-RPC 2.0", async () => {
+test("resources/read respects permissions and batches follow JSON-RPC 2.0", async () => {
   const server = makeServer([]);
-  const ctx = makeCtx("READ_ONLY");
+  const ctx = makeCtx(READ_ONLY_MCP_PERMISSIONS);
 
   const batch = await handleMcpPayload(
     [

@@ -14,9 +14,15 @@ import type { NotifyEventId } from "@magnemite/db";
  * mostly, how often it can fire.
  */
 
-export type NotifyEventGroup = "Rollouts" | "Builds" | "Machines" | "Boxes";
+export type NotifyEventGroup = "Rollouts" | "Builds" | "Machines" | "Boxes" | "Schedules";
 
-export const NOTIFY_EVENT_GROUPS: NotifyEventGroup[] = ["Rollouts", "Builds", "Machines", "Boxes"];
+export const NOTIFY_EVENT_GROUPS: NotifyEventGroup[] = [
+  "Rollouts",
+  "Builds",
+  "Machines",
+  "Boxes",
+  "Schedules",
+];
 
 export const NOTIFY_EVENT_META: Record<
   NotifyEventId,
@@ -86,5 +92,10 @@ export const NOTIFY_EVENT_META: Record<
     group: "Boxes",
     label: "Agent update failed",
     hint: "Once per agent version — a broken release is one message, not one per box.",
+  },
+  scheduleFailed: {
+    group: "Schedules",
+    label: "Scheduled run failed or missed",
+    hint: "Only for schedules with failure alerts enabled, and only on a transition into failure.",
   },
 };

@@ -25,6 +25,7 @@ import { loadOpenEpisodes } from "./services/connectivity.js";
 import { markMonitorStart, seedDefaultMonitorRules } from "./services/monitor.js";
 import { startRotomSync, stopRotomSync } from "./services/rotom.js";
 import { startScheduler, stopScheduler } from "./services/scheduler.js";
+import { reapOrphanedScheduleRuns, startSchedules, stopSchedules } from "./services/schedules.js";
 import { startPolling, stopPolling } from "./services/sources/poller.js";
 import { attachDeviceSocket } from "./ws/deviceSocket.js";
 
@@ -48,6 +49,7 @@ async function main() {
   // belongs to a hub that is gone, and nothing else will ever move it.
   await reapOrphanedBootstraps();
   await reapOrphanedBoxEnrolls();
+  await reapOrphanedScheduleRuns();
   // Publishes the agent binaries this image was built with, so boxes on an
   // older build are updated as they reconnect.
   await loadAgentRelease();
@@ -96,6 +98,7 @@ async function main() {
   markMonitorStart();
 
   startScheduler();
+  startSchedules();
   startPolling();
   startAgentUpdateSweep();
 
@@ -118,6 +121,7 @@ async function main() {
     log.info({ signal }, "shutting down");
     clearInterval(sweeper);
     stopRotomSync();
+    stopSchedules();
     stopScheduler();
     stopPolling();
     stopAgentUpdateSweep();
