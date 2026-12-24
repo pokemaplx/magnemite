@@ -4,6 +4,7 @@ import {
   NOTIFY_EVENT_IDS,
   type NotifyChannel,
   getHubSettings,
+  getMcpSettings,
   getMonitorSettings,
   getNotifyRoutes,
   getNotifySettings,
@@ -25,6 +26,7 @@ import { SettingsShell, type SettingsSection } from "@/components/settings/setti
 import { SourcesSection } from "@/components/settings/sources-section";
 import { EnrollmentSection } from "@/components/settings/enrollment-section";
 import { AdbKeysCard } from "@/components/settings/adb-keys-card";
+import { McpSection } from "@/components/settings/mcp-section";
 
 export const dynamic = "force-dynamic";
 
@@ -131,6 +133,8 @@ export default async function SettingsPage() {
     mitmReports,
     tokens,
     pushSubscriptionCount,
+    mcpSettings,
+    mcpTokens,
   ] = await Promise.all([
     getHubSettings(),
     getRedroidSettings(),
@@ -186,9 +190,19 @@ export default async function SettingsPage() {
     // Fleet-wide rather than this user's: the web push card answers "is anyone
     // getting these", which is the question an operator setting it up has.
     prisma.pushSubscription.count(),
+    getMcpSettings(),
+    prisma.mcpToken.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
 
   const publicUrl = process.env.MAGNEMITE_PUBLIC_URL ?? "https://your.host";
+  // MCP is served by the dashboard (`/api/mcp`), which on Coolify lives on its
+  // own domain (`MAGNEMITE_DASHBOARD_URL`) separate from the box edge.
+  const dashboardUrl = (
+    process.env.MAGNEMITE_DASHBOARD_URL ||
+    process.env.MAGNEMITE_PUBLIC_URL ||
+    "http://localhost:3000"
+  ).replace(/\/$/, "");
+  const mcpEndpointUrl = `${dashboardUrl}/api/mcp`;
   const approvedCounts = new Map(approvedByGroup.map((row) => [row.groupId, row._count._all]));
   // Keyed by group and package together, so a box only counts for the group it
   // is in and only for the MITM that group declares.
@@ -488,6 +502,30 @@ export default async function SettingsPage() {
           />
           <AdbKeysCard />
         </Fragment>
+      ),
+    },
+    {
+      id: "mcp",
+      // Active tokens while the server is on; 0 while off so the rail reflects
+      // whether anything can actually connect right now.
+      count: mcpSettings.enabled ? mcpTokens.filter((t) => !t.revoked).length : 0,
+      content: (
+        <McpSection
+          key="mcp"
+          settings={mcpSettings}
+          tokens={mcpTokens.map((t) => ({
+            id: t.id,
+            label: t.label,
+            prefix: t.prefix,
+            scope: t.scope,
+            revoked: t.revoked,
+            useCount: t.useCount,
+            lastUsedAt: t.lastUsedAt?.toISOString() ?? null,
+            createdAt: t.createdAt.toISOString(),
+          }))}
+          endpointUrl={mcpEndpointUrl}
+          disabled={!canOperate}
+        />
       ),
     },
   ];

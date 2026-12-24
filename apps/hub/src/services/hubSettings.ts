@@ -1,9 +1,11 @@
 import {
   getHubSettings as readHubSettings,
+  getMcpSettings as readMcpSettings,
   getMonitorSettings as readMonitorSettings,
   getNotifyRoutes as readNotifyRoutes,
   getNotifySettings as readNotifySettings,
   type HubSettingsValues,
+  type McpSettingsValues,
   type MonitorSettingsValues,
   type NotifyRoutes,
   type NotifySettingsValues,
@@ -35,6 +37,7 @@ let cache: HubSettingsValues | null = null;
 let monitorCache: MonitorSettingsValues | null = null;
 let notifyCache: NotifySettingsValues | null = null;
 let routesCache: NotifyRoutes | null = null;
+let mcpCache: McpSettingsValues | null = null;
 
 export async function getHubSettings(): Promise<HubSettingsValues> {
   if (cache) return { ...cache };
@@ -78,6 +81,17 @@ export async function getNotifyRoutes(): Promise<NotifyRoutes> {
 }
 
 /**
+ * The MCP master switch and guardrails, cached the same way as the other
+ * groups and dropped by `/internal/settings` when Settings -> MCP is saved.
+ */
+export async function getMcpSettings(): Promise<McpSettingsValues> {
+  if (mcpCache) return { ...mcpCache };
+  const values = await readMcpSettings();
+  mcpCache = values;
+  return { ...values };
+}
+
+/**
  * Drop every copy, so the next read goes to the database.
  *
  * One bell for all the groups: the dashboard rings it after any save, and a
@@ -88,6 +102,7 @@ export function invalidateHubSettingsCache(): void {
   monitorCache = null;
   notifyCache = null;
   routesCache = null;
+  mcpCache = null;
   log.info("hub settings cache dropped");
 }
 

@@ -9,6 +9,7 @@ import { eventRoutes } from "./routes/events.js";
 import { fileRoutes } from "./routes/files.js";
 import { internalRoutes } from "./routes/internal.js";
 import { logRoutes } from "./routes/logs.js";
+import { mcpRoutes } from "./routes/mcp.js";
 import { screenshotRoutes } from "./routes/screenshots.js";
 import { connectionCount } from "./registry.js";
 import {
@@ -73,6 +74,7 @@ async function main() {
   await app.register(enrollRoutes);
   await app.register(authzRoutes);
   await app.register(internalRoutes);
+  await app.register(mcpRoutes);
   await app.register(eventRoutes);
   await app.register(fileRoutes);
   await app.register(logRoutes);

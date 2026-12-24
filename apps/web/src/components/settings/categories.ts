@@ -2,6 +2,7 @@ import {
   AppWindow,
   Bell,
   Binoculars,
+  Bot,
   Boxes,
   KeyRound,
   Rss,
@@ -10,7 +11,7 @@ import {
 } from "lucide-react";
 
 export type SettingsSectionId =
-  "tuning" | "monitoring" | "notifications" | "apps" | "sources" | "groups" | "enrollment";
+  "tuning" | "monitoring" | "notifications" | "apps" | "sources" | "groups" | "enrollment" | "mcp";
 
 export type SettingsCategory = {
   id: SettingsSectionId;
@@ -213,6 +214,30 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     icon: KeyRound,
     summary: "The tokens a new box presents once to join the fleet.",
     terms: ["token", "auto-approve devices", "max uses", "revoke", "config.json", "magisk"],
+  },
+  {
+    id: "mcp",
+    label: "MCP",
+    icon: Bot,
+    summary: "Let AI assistants inspect and control the fleet over Model Context Protocol.",
+    terms: [
+      "mcp",
+      "model context protocol",
+      "ai",
+      "assistant",
+      "claude",
+      "cursor",
+      "antigravity",
+      "api token",
+      "bearer token",
+      "read-only",
+      "operator",
+      "guardrails",
+      "shell commands",
+      "exec",
+      "streamable http",
+      "endpoint",
+    ],
   },
 ];
 

@@ -1,0 +1,88 @@
+---
+title: MCP server
+description: Let AI clients inspect and control your fleet over Model Context Protocol, gated by scoped tokens and guardrails in Settings.
+icon: Bot
+---
+
+Magnemite ships with a built-in **Streamable HTTP** Model Context Protocol (MCP)
+server at `/api/mcp` on your dashboard origin. Connect Claude Code, Cursor,
+Antigravity, or any Streamable HTTP MCP client to check fleet health, inspect
+boxes and metrics, capture live screenshots, manage rollouts, or scale Redroid
+hosts.
+
+Like monitoring and automatic rollouts, the server **ships switched off**.
+Upgrading exposes nothing until an operator turns it on and mints a token in
+**Settings → MCP**.
+
+## Enable and mint a token
+
+1. Open **Settings → MCP** in the dashboard.
+2. Turn on **Enable MCP server**, review the **Operator guardrails**, and click
+   **Save**.
+3. Under **Access tokens**, mint a token with a descriptive label (the label is
+   written into the audit log on every operator call) and pick a scope:
+   - **Read-only** — inspect fleet status, health, devices, metrics, groups
+     (without secret MITM configs), hosts, rollouts, versions, monitoring rules,
+     and audit logs.
+   - **Operator** — everything in Read-only plus control tools, within the
+     guardrails you enabled.
+4. Copy the token immediately — only its sha256 hash is stored, and the
+   plaintext is shown once.
+
+## Connect a client
+
+The endpoint lives on the dashboard's origin (`/api/mcp`), which works
+identically in local development, Docker Compose, and Coolify without opening a
+separate port.
+
+### Cursor, Antigravity &amp; generic `mcp.json`
+
+```json
+{
+  "mcpServers": {
+    "magnemite": {
+      "url": "https://your-dashboard.example.com/api/mcp",
+      "headers": {
+        "Authorization": "Bearer mgm_..."
+      }
+    }
+  }
+}
+```
+
+### Claude Code
+
+```sh
+claude mcp add --transport http magnemite https://your-dashboard.example.com/api/mcp \
+  --header "Authorization: Bearer mgm_..."
+```
+
+## Operator guardrails
+
+Four switches in **Settings → MCP** decide which high-impact tools an
+**Operator** token is allowed to see and call. Turning a switch off hides those
+tools from `tools/list` and refuses direct calls at once — no restart needed.
+
+| Guardrail                             | Default | Governs                                                                    |
+| ------------------------------------- | ------- | -------------------------------------------------------------------------- |
+| **Allow shell commands**              | Off     | `exec_device` (arbitrary root shell commands on boxes and hosts)           |
+| **Allow box reboots**                 | On      | `reboot_device` and `rotom_device_action` with `action: "reboot"`          |
+| **Allow rollouts &amp; configs**      | On      | `create_rollout`, `manage_rollout`, `manage_version`, `push_device_config` |
+| **Allow host scaling &amp; converge** | On      | `scale_host`, `converge_host`                                              |
+
+<Callout type="warn" title="Refusals built into the tools">
+  `reboot_device` always refuses Linux hosts (`kind: HOST`) so an assistant cannot accidentally
+  reboot a VPS holding your containers. `create_rollout` refuses an omitted target — the caller must
+  pass `deviceIds`, `groupId`, or an explicit `targetAll: true`.
+</Callout>
+
+## Auditing &amp; revocation
+
+Every non-read tool call (including `preview_device_config`, since rendered MITM
+configs contain credentials) is written to `AuditLog` under `action: "mcp.<tool>"`
+and `userEmail: "mcp:<token-label>"`, with sensitive config payloads redacted to
+their byte size.
+
+Revoking a token in **Settings → MCP** takes effect on the next request.
+Turning off **Enable MCP server** cuts off every token immediately without
+revoking them.

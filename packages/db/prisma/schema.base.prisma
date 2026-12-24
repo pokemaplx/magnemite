@@ -1493,6 +1493,42 @@ model EnrollmentToken {
   createdAt DateTime @default(now())
 }
 
+/// What an MCP client presenting a bearer token is allowed to do.
+///
+/// Two tiers matching the dashboard's own boundary: READ_ONLY sees fleet state,
+/// health, metrics and history without credentials or write access; OPERATOR
+/// can also control boxes, rollouts and hosts within the guardrails toggled in
+/// Settings -> MCP.
+enum McpTokenScope {
+  READ_ONLY
+  OPERATOR
+}
+
+/// A bearer token minted in Settings -> MCP for an external AI/MCP client.
+///
+/// Plaintext tokens carry a `mgm_` prefix (32 random bytes, base64url) so they
+/// are recognisable in client config files and never confused with enrollment
+/// tokens. Only the sha256 hash is stored; the plaintext is shown once.
+model McpToken {
+  id          String        @id @default(cuid())
+  label       String
+  /// sha256 of the plaintext bearer token.
+  tokenHash   String        @unique
+  /// First 12 characters of the plaintext (`mgm_` + 8 chars), to tell tokens
+  /// apart in the Settings table.
+  prefix      String
+  scope       McpTokenScope @default(READ_ONLY)
+  revoked     Boolean       @default(false)
+  lastUsedAt  DateTime?
+  useCount    Int           @default(0)
+  /// The operator who minted this token. Kept as an id rather than a relation
+  /// so deleting an account never drops token auditability.
+  createdById String?
+  createdAt   DateTime      @default(now())
+
+  @@index([revoked])
+}
+
 // ---------------------------------------------------------------------------
 // Better Auth
 //

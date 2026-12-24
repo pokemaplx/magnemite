@@ -86,6 +86,15 @@
 		}
 	}
 
+	# --- MCP Streamable HTTP endpoint ---------------------------------------
+	# Proxied by the dashboard to the hub; kept off the catch-all's `encode`
+	# block so long-running tool calls (screenshots, logs, exec) never buffer.
+	handle /api/mcp* {
+		reverse_proxy web:3000 {
+			flush_interval -1
+		}
+	}
+
 	# --- Dashboard ----------------------------------------------------------
 	handle {
 		encode zstd gzip

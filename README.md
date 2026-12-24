@@ -49,7 +49,7 @@ Monorepo (pnpm workspaces) plus a Go agent:
 ```
 apps/
   hub/            Fastify server: device sockets, scheduler, rollouts, source pollers,
-                  artifact cache, monitoring rules, Rotom sync
+                  artifact cache, monitoring rules, Rotom sync, MCP server
   web/            Next.js dashboard: fleet, machines, rollouts, monitoring, settings
   docs/           Documentation site (Fumadocs)
 packages/
@@ -138,6 +138,11 @@ for anything that touches a live socket. The full picture is in
 
 ### Around it
 
+- 🤖 **MCP server** _(off by default)_: Streamable HTTP endpoint at `/api/mcp`
+  for AI clients (Claude Code, Cursor, Antigravity) to inspect the fleet, capture
+  screenshots, manage rollouts, scale machines or run commands — gated by scoped
+  read-only/operator tokens, granular guardrails in **Settings → MCP**, and
+  audit logging.
 - 🩺 **Status page**: hub, database, artifacts, feeds, Rotom and edge checked in
   one place, still answering from the database when the hub itself is down.
 - 🧾 **Jobs, events & audit**: the history of every install and what happened on

@@ -79,6 +79,18 @@ export function tokenPrefix(token: string): string {
   return token.slice(0, 8);
 }
 
+/**
+ * Mints a bearer token for an MCP client. Prefixed with `mgm_` so it is
+ * unmistakable in client configs and never confused with an enrollment token.
+ */
+export function generateMcpToken(): string {
+  return `mgm_${generateToken()}`;
+}
+
+export function mcpTokenPrefix(token: string): string {
+  return token.slice(0, 12);
+}
+
 // ---------------------------------------------------------------------------
 // Admin sync
 // ---------------------------------------------------------------------------
@@ -833,6 +845,53 @@ export async function getNotifyRoutes(): Promise<NotifyRoutes> {
 
 export async function updateNotifyRoutes(patch: Partial<NotifyRoutes>): Promise<void> {
   await writeGroup(patch, NOTIFY_ROUTES_PREFIX);
+}
+
+// ---------------------------------------------------------------------------
+// MCP settings
+// ---------------------------------------------------------------------------
+
+/**
+ * The knobs behind Settings -> MCP, under a `mcp.` prefix.
+ *
+ * The server ships switched off, following the same rule as monitoring and
+ * auto-updates: upgrading a fleet never exposes a remote control surface until
+ * an operator explicitly turns it on and mints a token.
+ *
+ * The four guardrail switches only apply to `OPERATOR` tokens — a `READ_ONLY`
+ * token can never invoke any control tool regardless of these flags. Arbitrary
+ * root shell execution (`allowShellExec`) defaults to off so enabling MCP does
+ * not immediately grant a root shell across the fleet.
+ */
+export type McpSettingsValues = {
+  /** Master switch. Off refuses every MCP request regardless of token. */
+  enabled: boolean;
+  /** Allow OPERATOR tokens to run arbitrary root shell commands (`exec_device`). */
+  allowShellExec: boolean;
+  /** Allow OPERATOR tokens to reboot boxes (via agent or Rotom). */
+  allowReboot: boolean;
+  /** Allow OPERATOR tokens to create/manage rollouts, cache/approve builds, and push configs. */
+  allowRollouts: boolean;
+  /** Allow OPERATOR tokens to scale, adopt, or converge Redroid machines. */
+  allowHostScaling: boolean;
+};
+
+const MCP_SETTINGS_DEFAULTS: McpSettingsValues = {
+  enabled: false,
+  allowShellExec: false,
+  allowReboot: true,
+  allowRollouts: true,
+  allowHostScaling: true,
+};
+
+export const MCP_SETTINGS_PREFIX = "mcp.";
+
+export async function getMcpSettings(): Promise<McpSettingsValues> {
+  return readGroup(MCP_SETTINGS_DEFAULTS, MCP_SETTINGS_PREFIX);
+}
+
+export async function updateMcpSettings(patch: Partial<McpSettingsValues>): Promise<void> {
+  await writeGroup(patch, MCP_SETTINGS_PREFIX);
 }
 
 // ---------------------------------------------------------------------------
