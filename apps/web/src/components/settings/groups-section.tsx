@@ -241,146 +241,246 @@ no_sandbox = true
 panic_on_unknown_request = true`,
   },
   // Zoroark & Lunala presets:
-  // - Agent modes: in-game injection, traditional methods.
-  // - RPC modes: direct protocol workers with Rotom integration.
+  // - Agent modes: in-game injection / Zygisk / Gadget / Headless (TOML alongside TomlConfigWriter).
+  // - RPC modes: direct protocol workers with RAWC v1/v2/v3 pure-Go crypto and autoupdater.
   {
     id: "zoroark-agent",
     label: "Zoroark (Agent Default)",
     packageName: "com.pokemaplx.zoroark",
-    configPath: "/data/local/tmp/zoroark/zoroark.json",
-    config: `{
-  "rotom": {
-    "address": "YOUR_ROTOM_URL:7070",
-    "secret": "YOUR_ROTOM_SECRET",
-    "device_name": "{{device.name}}",
-    "workers": 1,
-    "origin": "zoroark"
-  },
-  "executor": {
-    "backend": "agent",
-    "agent": {
-      "socket": "/data/local/tmp/zoroark-%d.sock"
-    }
-  }
-}`,
+    configPath: "/data/local/tmp/zoroark/zoroark.toml",
+    config: `[log]
+level = "info"
+format = "text"
+
+[metrics]
+enabled = true
+address = ":9090"
+
+[rotom]
+address = "YOUR_ROTOM_URL:7070"
+secret = "YOUR_ROTOM_SECRET"
+device_name = "{{device.name}}"
+workers = 1
+origin = "zoroark"
+
+[executor]
+backend = "agent"
+
+[executor.agent]
+network = "unix"
+socket = "/data/local/tmp/zoroark-%d.sock"`,
   },
   {
     id: "zoroark-zygisk",
     label: "Zoroark (Agent Zygisk)",
     packageName: "com.pokemaplx.zoroark",
-    configPath: "/data/local/tmp/zoroark/zoroark.json",
-    config: `{
-  "rotom": {
-    "address": "YOUR_ROTOM_URL:7070",
-    "secret": "YOUR_ROTOM_SECRET",
-    "device_name": "{{device.name}}",
-    "workers": 1,
-    "origin": "zoroark"
-  },
-  "executor": {
-    "backend": "agent_zygisk",
-    "agent": {
-      "socket": "/data/local/tmp/zoroark-%d.sock"
-    }
-  }
-}`,
+    configPath: "/data/local/tmp/zoroark/zoroark.toml",
+    config: `[log]
+level = "info"
+format = "text"
+
+[metrics]
+enabled = true
+address = ":9090"
+
+[rotom]
+address = "YOUR_ROTOM_URL:7070"
+secret = "YOUR_ROTOM_SECRET"
+device_name = "{{device.name}}"
+workers = 1
+origin = "zoroark"
+
+[executor]
+backend = "agent_zygisk"
+
+[executor.agent]
+network = "unix"
+socket = "/data/local/tmp/zoroark-%d.sock"`,
   },
   {
     id: "zoroark-gadget",
     label: "Zoroark (Agent Gadget)",
     packageName: "com.pokemaplx.zoroark",
-    configPath: "/data/local/tmp/zoroark/zoroark.json",
-    config: `{
-  "rotom": {
-    "address": "YOUR_ROTOM_URL:7070",
-    "secret": "YOUR_ROTOM_SECRET",
-    "device_name": "{{device.name}}",
-    "workers": 1,
-    "origin": "zoroark"
-  },
-  "executor": {
-    "backend": "agent_gadget",
-    "agent": {
-      "socket": "/data/local/tmp/zoroark-%d.sock"
-    }
-  }
-}`,
+    configPath: "/data/local/tmp/zoroark/zoroark.toml",
+    config: `[log]
+level = "info"
+format = "text"
+
+[metrics]
+enabled = true
+address = ":9090"
+
+[rotom]
+address = "YOUR_ROTOM_URL:7070"
+secret = "YOUR_ROTOM_SECRET"
+device_name = "{{device.name}}"
+workers = 1
+origin = "zoroark"
+
+[executor]
+backend = "agent_gadget"
+
+[executor.agent]
+network = "unix"
+socket = "/data/local/tmp/zoroark-%d.sock"`,
   },
   {
     id: "zoroark-headless",
     label: "Zoroark (Headless)",
     packageName: "com.pokemaplx.zoroark",
-    configPath: "/data/local/tmp/zoroark/zoroark.json",
-    config: `{
-  "rotom": {
-    "address": "YOUR_ROTOM_URL:7070",
-    "secret": "YOUR_ROTOM_SECRET",
-    "device_name": "{{device.name}}",
-    "workers": 1,
-    "origin": "zoroark"
-  },
-  "executor": {
-    "backend": "headless",
-    "headless": {
-      "socket": "/data/local/tmp/zoroark-headless-%d.sock"
-    }
-  }
-}`,
+    configPath: "/data/local/tmp/zoroark/zoroark.toml",
+    config: `[log]
+level = "info"
+format = "text"
+
+[metrics]
+enabled = true
+address = ":9090"
+
+[rotom]
+address = "YOUR_ROTOM_URL:7070"
+secret = "YOUR_ROTOM_SECRET"
+device_name = "{{device.name}}"
+workers = 1
+origin = "zoroark"
+
+[executor]
+backend = "headless"
+
+[executor.headless]
+network = "unix"
+socket = "/data/local/tmp/zoroark-headless-%d.sock"`,
   },
   {
     id: "zoroark-agent-redroid",
     label: "Zoroark (Agent Redroid)",
     packageName: "com.pokemaplx.zoroark",
-    configPath: "/data/local/tmp/zoroark/zoroark.json",
-    config: `{
-  "rotom": {
-    "address": "YOUR_ROTOM_URL:7070",
-    "secret": "YOUR_ROTOM_SECRET",
-    "device_name": "{{device.name}}",
-    "workers": "{{device.workers}}",
-    "origin": "zoroark"
-  },
-  "executor": {
-    "backend": "agent",
-    "agent": {
-      "socket": "/data/local/tmp/zoroark-%d.sock"
-    }
-  }
-}`,
+    configPath: "/data/local/tmp/zoroark/zoroark.toml",
+    config: `[log]
+level = "info"
+format = "text"
+
+[metrics]
+enabled = true
+address = ":9090"
+
+[rotom]
+address = "YOUR_ROTOM_URL:7070"
+secret = "YOUR_ROTOM_SECRET"
+device_name = "{{device.name}}"
+workers = {{device.workers}}
+origin = "zoroark"
+
+[executor]
+backend = "agent"
+
+[executor.agent]
+network = "unix"
+socket = "/data/local/tmp/zoroark-%d.sock"`,
   },
   {
     id: "zoroark-rpc",
     label: "Zoroark (RPC Mode)",
     packageName: "com.pokemaplx.zoroark",
-    configPath: "/data/local/tmp/zoroark/zoroark.json",
-    config: `{
-  "rotom": {
-    "address": "YOUR_ROTOM_URL:7070",
-    "secret": "YOUR_ROTOM_SECRET",
-    "device_name": "{{device.name}}",
-    "workers": 50,
-    "origin": "zoroark"
+    configPath: "/data/local/tmp/zoroark/zoroark.toml",
+    config: `[log]
+level = "info"
+format = "text"
+
+[metrics]
+enabled = true
+address = ":9090"
+
+[rotom]
+address = "YOUR_ROTOM_URL:7070"
+secret = "YOUR_ROTOM_SECRET"
+device_name = "{{device.name}}"
+workers = 50
+origin = "zoroark"
+
+[executor]
+backend = "direct"
+
+[executor.direct]
+mode = "auto"
+device_profile = "auto"
+bundle_file = "/data/local/tmp/zoroark/version-bundle.json"
+use_raw_crypto = true
+raw_crypto_path = "/data/local/tmp/zoroark/raw_crypto.bin"
+proxy_url = ""
+
+[executor.direct.proxy_health]
+enabled = true
+quarantine_duration = "10m"
+failure_threshold = 3
+
+[executor.direct.timing_guard]
+enabled = true
+min_delay = "150ms"
+max_delay = "400ms"
+
+[executor.direct.telemetry]
+simulate_sensors = true
+multi_fix_drift = true
+
+[autoupdater]
+mode = "on_failure"
+check_interval = "6h"
+failure_threshold = 3
+cooldown = "15m"
+auto_reload = true`,
   },
-  "executor": {
-    "backend": "direct",
-    "direct": {
-      "mode": "standalone",
-      "device_profile": "auto",
-      "bundle_file": "version-bundle.json",
-      "proxy_url": "",
-      "proxy_health": {
-        "enabled": true,
-        "quarantine_duration": "10m",
-        "failure_threshold": 3
-      },
-      "timing_guard": {
-        "enabled": true,
-        "min_delay": "150ms",
-        "max_delay": "400ms"
-      }
-    }
-  }
-}`,
+  {
+    id: "zoroark-rpc-redroid",
+    label: "Zoroark (RPC Mode · Redroid)",
+    packageName: "com.pokemaplx.zoroark",
+    configPath: "/data/local/tmp/zoroark/zoroark.toml",
+    config: `[log]
+level = "info"
+format = "text"
+
+[metrics]
+enabled = true
+address = ":9090"
+
+[rotom]
+address = "YOUR_ROTOM_URL:7070"
+secret = "YOUR_ROTOM_SECRET"
+device_name = "{{device.name}}"
+workers = {{device.workers}}
+origin = "zoroark"
+
+[executor]
+backend = "direct"
+
+[executor.direct]
+mode = "auto"
+device_profile = "auto"
+bundle_file = "/data/local/tmp/zoroark/version-bundle.json"
+use_raw_crypto = true
+raw_crypto_path = "/data/local/tmp/zoroark/raw_crypto.bin"
+proxy_url = ""
+
+[executor.direct.proxy_health]
+enabled = true
+quarantine_duration = "10m"
+failure_threshold = 3
+
+[executor.direct.timing_guard]
+enabled = true
+min_delay = "150ms"
+max_delay = "400ms"
+
+[executor.direct.telemetry]
+simulate_sensors = true
+multi_fix_drift = true
+
+[autoupdater]
+mode = "on_failure"
+check_interval = "6h"
+failure_threshold = 3
+cooldown = "15m"
+auto_reload = true`,
   },
   {
     id: "lunala-rpc",

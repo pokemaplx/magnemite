@@ -78,10 +78,13 @@ function getSuggestionsForMitm(
     mitm?.packageName === "lunala" ||
     (mitm?.label && /lunala/i.test(mitm.label));
   const isDirect =
+    mitm?.rpc === true ||
     mitm?.packageName === "com.pokemaplx.zoroark.direct" ||
     (mitm?.label && (/rpc/i.test(mitm.label) || /direct/i.test(mitm.label)));
   const isZoroark =
-    mitm?.packageName === "com.pokemaplx.zoroark" || (mitm?.label && /zoroark/i.test(mitm.label));
+    mitm?.packageName === "com.pokemaplx.zoroark" ||
+    Boolean(mitm?.configPath?.includes("/zoroark/")) ||
+    (mitm?.label && /zoroark/i.test(mitm.label));
 
   // After Lunala, whose package is `org.cosmog.lunala` and is a container
   // rather than a binary on the box.
@@ -146,17 +149,25 @@ function getSuggestionsForMitm(
   }
 
   if (isDirect) {
+    const cfgPath = mitm?.configPath ?? "/data/local/tmp/zoroark/zoroark.toml";
+    const idx = cfgPath.lastIndexOf("/");
+    const dir = idx > 0 ? cfgPath.slice(0, idx) : "/data/local/tmp/zoroark";
+    const cfgFile = idx >= 0 ? cfgPath.slice(idx + 1) : cfgPath;
     return [
       {
         label: "Start RPC daemon",
-        command:
-          "cd /data/local/tmp/zoroark && nohup ./zoroarkd -config zoroark.json > zoroark.log 2>&1 &",
+        command: `cd ${shellQuote(dir)} && nohup ./zoroarkd -config ${shellQuote(cfgFile)} > zoroark.log 2>&1 &`,
         hint: "Starts the standalone MITM daemon in RPC mode.",
       },
       {
         label: "Stop RPC daemon",
         command: "pkill -9 zoroarkd",
         hint: "Kills the running daemon process.",
+      },
+      {
+        label: "Check RPC status",
+        command: "curl -s http://127.0.0.1:9090/status || echo 'Status probe failed'",
+        hint: "Returns JSON status including crypto_mode (raw/vm_jit), workers_active, RPS, and version_mismatch.",
       },
       {
         label: "Check RPC health",
@@ -166,7 +177,7 @@ function getSuggestionsForMitm(
       {
         label: "Hot-reload config",
         command: "curl -s -X POST http://127.0.0.1:9090/-/reload",
-        hint: "Reloads zoroark.json and dynamically resizes workers without restarting the process.",
+        hint: "Reloads zoroark config and dynamically resizes workers without restarting the process.",
       },
       {
         label: "Resize workers (+/-)",
@@ -175,13 +186,16 @@ function getSuggestionsForMitm(
       },
       {
         label: "Tail daemon logs",
-        command: "tail -n 60 /data/local/tmp/zoroark/zoroark.log",
+        command: `tail -n 60 ${shellQuote(`${dir}/zoroark.log`)}`,
         hint: "Reads the last 60 lines of the daemon log.",
       },
     ];
   }
 
   if (isZoroark) {
+    const cfgPath = mitm?.configPath ?? "/data/local/tmp/zoroark/zoroark.toml";
+    const idx = cfgPath.lastIndexOf("/");
+    const dir = idx > 0 ? cfgPath.slice(0, idx) : "/data/local/tmp/zoroark";
     return [
       {
         label: "Stop Pokémon GO",
@@ -207,8 +221,13 @@ function getSuggestionsForMitm(
         hint: "Triggers internal watchdog restart without relaunching app activity.",
       },
       {
+        label: "Check daemon status",
+        command: "curl -s http://127.0.0.1:9090/status || echo 'Status probe failed'",
+        hint: "Inspects Zoroark daemon metrics (/status) on port 9090.",
+      },
+      {
         label: "Tail Zoroark logs",
-        command: "tail -n 60 /data/local/tmp/zoroark/zoroark.log",
+        command: `tail -n 60 ${shellQuote(`${dir}/zoroark.log`)}`,
         hint: "Reads the last 60 lines of the daemon log.",
       },
     ];

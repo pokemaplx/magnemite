@@ -198,3 +198,38 @@ test("toml context follows quotes and comments", () => {
   assert.equal(at('n"""'), "basic");
   assert.equal(at(" d"), "bare");
 });
+
+const ZOROARK_RPC_TOML = `[rotom]
+address = "rotom.lan:7070"
+device_name = "{{device.name}}"
+workers = {{device.workers}}
+origin = "zoroark"
+
+[executor]
+backend = "direct"
+
+[executor.direct]
+mode = "auto"
+bundle_file = "/data/local/tmp/zoroark/version-bundle.json"
+use_raw_crypto = true
+raw_crypto_path = "/data/local/tmp/zoroark/raw_crypto.bin"
+`;
+
+test("zoroark rpc toml renders unquoted workers and quotes device_name", () => {
+  assert.equal(configFormat("/data/local/tmp/zoroark/zoroark.toml"), "toml");
+  const d: DeviceForConfig = {
+    ...box({ workers: 24, host: { workers: 50 } }),
+    group: {
+      name: "Zoroark RPC",
+      mitmPackageName: "com.pokemaplx.zoroark",
+      mitmConfigPath: "/data/local/tmp/zoroark/zoroark.toml",
+      mitmConfig: ZOROARK_RPC_TOML,
+    },
+  };
+  const out = renderConfig(d, FLEET);
+  assert.ok(out && out.ok);
+  assert.equal(out.file.path, "/data/local/tmp/zoroark/zoroark.toml");
+  assert.match(out.file.content, /^device_name = "hel-01-1"$/m);
+  assert.match(out.file.content, /^workers = 24$/m);
+  assert.match(out.file.content, /^use_raw_crypto = true$/m);
+});

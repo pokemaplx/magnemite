@@ -35,14 +35,19 @@ Groups support both **Agent modes** (traditional methods) and **Direct Mode / RP
 In addition to traditional scanners that inject into the Android game process, Magnemite natively supports **Direct Mode** (also known as **RPC mode**).
 
 ### What is Direct Mode?
+
 - **Protocol-level workers**: Engines in Direct Mode establish direct WebSocket connections to Rotom without running or requiring the Pokémon GO game application.
 - **Low footprint & high density**: Because there is no 3D graphics rendering or heavy Android app lifecycle, machines can host many more concurrent workers.
 - **Dedicated fleet monitoring**: Magnemite automatically recognizes Direct Mode devices (by package name or RPC group label), displaying a dedicated `RPC` badge in the fleet table and exposing the Direct Status Card on device details instead of reporting the game app as stopped.
 
 ### JSON & TOML Configuration
+
 Magnemite groups support both **JSON** and **TOML** configuration templates:
-- **JSON (`.json`)**: Used by standard scanners and JSON-based RPC daemons.
-- **TOML (`.toml`)**: Natively parsed and rendered for TOML-configured engines such as **Lunala** (`/app/config.toml`).
+
+- **JSON (`.json`)**: Used by standard scanners (Aegis, Atlas, GoCheats) and JSON-based configs.
+- **TOML (`.toml`)**: Natively parsed and rendered for TOML-configured engines such as **Zoroark** (`/data/local/tmp/zoroark/zoroark.toml`), **Cosmog** (`/data/local/tmp/cos/config.toml`), and **Lunala** (`/app/config.toml`).
+
+For Zoroark in particular, keeping the config path as `/data/local/tmp/zoroark/zoroark.toml` aligns with the companion app's `TomlConfigWriter` (a `zoroark.json` file takes precedence if present and shadows TOML edits), and the **Zoroark (RPC Mode)** / **Zoroark (RPC Mode · Redroid)** presets enable pure-Go `RAWC` crypto (`use_raw_crypto = true`, `raw_crypto_path`), `mode = "auto"`, and `[autoupdater]`. You can also point a `HEALTH_CHECK_FAILED` monitoring rule probe at `http://127.0.0.1:9090/status` to watch `workers_active`, `crypto_mode`, and `version_mismatch`.
 
 The format is the **config file path's** to say: a path ending in `.toml` is TOML, anything else is JSON.
 
@@ -113,11 +118,11 @@ game's `libNianticLabsPlugin.so` and reads its APKs off disk. So on a box whose
 group's MITM is Cosmog, deploying an ordinary Pokémon GO build **installs
 nothing**. The same `.apkm` every other group installs is unpacked instead:
 
-| From the bundle                                   | To                                            |
-| ------------------------------------------------- | --------------------------------------------- |
-| `base.apk`                                        | `cos/files/base.apk`                          |
-| `split_config.arm64_v8a.apk`                      | `cos/files/split_config.arm64_v8a.apk`        |
-| `lib/arm64-v8a/libNianticLabsPlugin.so` in that split | `cos/lib/libNianticLabsPlugin.so`         |
+| From the bundle                                       | To                                     |
+| ----------------------------------------------------- | -------------------------------------- |
+| `base.apk`                                            | `cos/files/base.apk`                   |
+| `split_config.arm64_v8a.apk`                          | `cos/files/split_config.arm64_v8a.apk` |
+| `lib/arm64-v8a/libNianticLabsPlugin.so` in that split | `cos/lib/libNianticLabsPlugin.so`      |
 
 That is aconf's `pogo_lib`, without unzipping a split by hand. The box then
 reports that build as its Pokémon GO version, so the Fleet table shows which
@@ -130,7 +135,7 @@ its config, and the start.
 Three things to know:
 
 - **It needs an agent that knows how.** One that predates this would `pm
-  install` the game onto a Cosmog box, so a job for an older agent waits,
+install` the game onto a Cosmog box, so a job for an older agent waits,
   saying so, until the agent has updated.
 - **An installed Pokémon GO is left alone.** aconf uninstalls the app from a
   Cosmog box; Magnemite does not delete an app's data on its own. The stop hook

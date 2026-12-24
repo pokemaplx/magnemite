@@ -96,14 +96,8 @@ export function isRpcMode(
   if (label && (/rpc/i.test(label) || /direct/i.test(label) || /lunala/i.test(label))) return true;
   if (
     config &&
-    (config.includes('"backend": "direct"') ||
-      config.includes('"backend":"direct"') ||
-      config.includes('backend = "direct"') ||
-      config.includes('"backend": "rpc"') ||
-      config.includes('"backend":"rpc"') ||
-      config.includes('backend = "rpc"') ||
-      config.includes('rotom_worker_endpoint') ||
-      config.includes('[rotom]'))
+    (/^\s*backend\s*=\s*["'](?:direct|rpc)["']/m.test(config) ||
+      /"backend"\s*:\s*"(?:direct|rpc)"/.test(config))
   ) {
     return true;
   }

@@ -1,3 +1,5 @@
+import { isRpcMode } from "./rotom";
+
 /**
  * The MITM version columns, derived from the device groups.
  *
@@ -40,6 +42,8 @@ export type ExecMitm = {
   packageName: string;
   /** Where the group writes its config. Null when it declares none. */
   configPath: string | null;
+  /** True when the group runs in Direct / RPC mode without a game client. */
+  rpc?: boolean;
 };
 
 /**
@@ -50,12 +54,16 @@ export type ExecMitm = {
  * which is the MITM's credentials.
  */
 export function execMitm(
-  group: Pick<GroupMitm, "mitmPackageName" | "mitmLabel"> & { mitmConfigPath: string | null },
+  group: Pick<GroupMitm, "mitmPackageName" | "mitmLabel"> & {
+    mitmConfigPath: string | null;
+    mitmConfig?: string | null;
+  },
 ): ExecMitm | null {
   if (!group.mitmPackageName) return null;
   return {
     label: mitmLabel(group.mitmPackageName, group.mitmLabel),
     packageName: group.mitmPackageName,
     configPath: group.mitmConfigPath,
+    rpc: isRpcMode(group.mitmPackageName, group.mitmLabel, group.mitmConfig),
   };
 }
