@@ -14,10 +14,13 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     /** The corner X. Off for a dialog whose top edge is a field, like the palette. */
     showClose?: boolean;
+    overlayClassName?: string;
   }
->(({ className, children, showClose = true, ...props }, ref) => (
+>(({ className, overlayClassName, children, showClose = true, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" />
+    <DialogPrimitive.Overlay
+      className={cn("fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]", overlayClassName)}
+    />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(

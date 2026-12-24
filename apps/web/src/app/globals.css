@@ -302,6 +302,79 @@
 }
 
 /*
+ * Smooth open/close transitions for Radix Dialog overlays and panels.
+ *
+ * Uses `transform` (not `translate`) so it composes cleanly with Tailwind's
+ * `-translate-x-1/2 -translate-y-1/2` centering without shifting the dialog.
+ * Distinct keyframe names for `open` and `closed` let Radix Presence detect
+ * the exit animation and keep the portal mounted until `animationend`.
+ */
+@keyframes magnemite-dialog-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes magnemite-dialog-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes magnemite-dialog-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes magnemite-dialog-content-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+.dialog-overlay-motion[data-state="open"] {
+  animation: magnemite-dialog-overlay-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.dialog-overlay-motion[data-state="closed"] {
+  animation: magnemite-dialog-overlay-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.dialog-content-motion[data-state="open"] {
+  animation: magnemite-dialog-content-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.dialog-content-motion[data-state="closed"] {
+  animation: magnemite-dialog-content-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-overlay-motion[data-state="open"],
+  .dialog-overlay-motion[data-state="closed"],
+  .dialog-content-motion[data-state="open"],
+  .dialog-content-motion[data-state="closed"] {
+    animation: none;
+  }
+}
+
+/*
  * iOS Safari zooms the whole page in whenever you focus a field whose text is
  * under 16px — and it never zooms back out. Our fields are 14px (`text-sm`),
  * which is right on a desktop, so on touch screens they go up to the threshold

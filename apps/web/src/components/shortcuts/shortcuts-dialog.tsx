@@ -27,7 +27,10 @@ export function ShortcutsDialog() {
 
   return (
     <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent
+        overlayClassName="dialog-overlay-motion"
+        className="dialog-content-motion max-w-3xl"
+      >
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-1">
