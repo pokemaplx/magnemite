@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -52,6 +52,7 @@ import {
 } from "@/components/ui/table";
 import { formatUntil } from "@/lib/format";
 import { RUN_STATE_BADGE, actionSummary, targetSummary } from "@/lib/schedule-vocabulary";
+import { cn } from "@/lib/utils";
 
 export type ScheduleListRow = EditableSchedule & {
   nextRunAt: string | null;
@@ -82,6 +83,22 @@ export function SchedulesTable({
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const [optimisticEnabled, setOptimisticEnabled] = useState<Record<string, boolean>>({});
+  const [optimisticPaused, setOptimisticPaused] = useState<boolean | null>(null);
+  const [justResumed, setJustResumed] = useState(false);
+
+  const effectivePaused = optimisticPaused ?? paused;
+
+  useEffect(() => {
+    if (optimisticPaused !== null && paused === optimisticPaused) {
+      setOptimisticPaused(null);
+    }
+  }, [paused, optimisticPaused]);
+
+  useEffect(() => {
+    if (!justResumed) return;
+    const timer = setTimeout(() => setJustResumed(false), 4000);
+    return () => clearTimeout(timer);
+  }, [justResumed]);
 
   const toggleEnabled = (row: ScheduleListRow, next: boolean) => {
     setOptimisticEnabled((prev) => ({ ...prev, [row.id]: next }));
@@ -96,11 +113,17 @@ export function SchedulesTable({
   };
 
   const handleTogglePause = () => {
+    const nextPaused = !effectivePaused;
     setFeedback(null);
+    setOptimisticPaused(nextPaused);
+    setJustResumed(!nextPaused);
     startTransition(async () => {
-      const res = await setSchedulesPaused(!paused);
-      if (res.error) setFeedback({ kind: "err", text: res.error });
-      else if (res.message) setFeedback({ kind: "ok", text: res.message });
+      const res = await setSchedulesPaused(nextPaused);
+      if (res.error) {
+        setOptimisticPaused(null);
+        setJustResumed(false);
+        setFeedback({ kind: "err", text: res.error });
+      }
     });
   };
 
@@ -138,27 +161,70 @@ export function SchedulesTable({
 
   const confirmRunParked = confirmRun ? maintenanceBoxesFor(confirmRun) : [];
 
+  const statusKey = effectivePaused ? "paused" : justResumed ? "resumed" : "active";
+  const statusLabel = effectivePaused
+    ? "All schedules paused"
+    : justResumed
+      ? "Schedules resumed"
+      : "Schedules active";
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          {paused ? <Badge variant="warning">All schedules paused</Badge> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            variant={effectivePaused ? "warning" : "success"}
+            className={cn(
+              "gap-1.5 border px-2.5 py-0.5 transition-all duration-300 ease-out",
+              effectivePaused ? "border-warning/25" : "border-success/25",
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "h-1.5 w-1.5 rounded-full transition-colors duration-300",
+                effectivePaused ? "bg-warning" : "pulse-dot bg-success",
+              )}
+            />
+            <span key={statusKey} className="status-swap">
+              {statusLabel}
+            </span>
+          </Badge>
+
           {feedback ? (
-            <p
-              className={
-                feedback.kind === "err" ? "text-sm text-destructive" : "text-sm text-success"
-              }
+            <Badge
+              variant={feedback.kind === "err" ? "danger" : "success"}
+              className="status-swap px-2.5 py-0.5"
             >
               {feedback.text}
-            </p>
+            </Badge>
           ) : null}
         </div>
 
         {canOperate ? (
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={pending} onClick={handleTogglePause}>
-              {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-              {paused ? "Resume all" : "Pause all"}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={handleTogglePause}
+              className={cn(
+                "transition-colors duration-200",
+                effectivePaused &&
+                  "border-warning/35 text-warning hover:bg-warning/10 hover:text-warning",
+              )}
+            >
+              <span
+                key={effectivePaused ? "resume-btn" : "pause-btn"}
+                className="status-swap inline-flex items-center gap-1.5"
+              >
+                {effectivePaused ? (
+                  <Play className="h-3.5 w-3.5" />
+                ) : (
+                  <Pause className="h-3.5 w-3.5" />
+                )}
+                {effectivePaused ? "Resume all" : "Pause all"}
+              </span>
             </Button>
             <Button
               size="sm"
@@ -255,7 +321,7 @@ export function SchedulesTable({
                     <span className="font-mono text-[11px] opacity-75">{row.timezone}</span>
                   </TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">
-                    {!isEnabled ? "off" : paused ? "paused" : formatUntil(row.nextRunAt)}
+                    {!isEnabled ? "off" : effectivePaused ? "paused" : formatUntil(row.nextRunAt)}
                   </TableCell>
                   <TableCell>
                     {lastBadge ? (

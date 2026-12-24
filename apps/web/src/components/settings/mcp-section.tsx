@@ -403,32 +403,41 @@ function McpTokensCard({
         >
           <DialogContent
             overlayClassName="dialog-overlay-motion"
-            className="dialog-content-motion max-w-2xl"
+            className="dialog-content-motion max-w-2xl overflow-hidden p-0"
           >
-            <DialogHeader>
-              <DialogTitle>Edit permissions — {editingToken?.label}</DialogTitle>
-              <DialogDescription>
-                Changes take effect on the next MCP request without rotating the token.
-              </DialogDescription>
-            </DialogHeader>
+            <div className="flex max-h-[calc(85dvh-2px)] flex-col">
+              <DialogHeader className="mb-0 shrink-0 border-b border-border px-6 py-4 pr-12">
+                <DialogTitle>Edit permissions — {editingToken?.label}</DialogTitle>
+                <DialogDescription>
+                  Changes take effect on the next MCP request without rotating the token.
+                </DialogDescription>
+              </DialogHeader>
 
-            <McpPermissionTree
-              selected={editPerms}
-              onChange={setEditPerms}
-              globalCeiling={globalPermissions}
-              compact
-            />
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-6 py-4">
+                <McpPermissionTree
+                  selected={editPerms}
+                  onChange={setEditPerms}
+                  globalCeiling={globalPermissions}
+                  compact
+                />
+              </div>
 
-            {editError ? <p className="mt-2 text-sm text-destructive">{editError}</p> : null}
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditingToken(null)}>
-                Cancel
-              </Button>
-              <Button type="button" disabled={pending || editPerms.length === 0} onClick={saveEdit}>
-                {pending ? "Saving…" : "Save permissions"}
-              </Button>
-            </DialogFooter>
+              <DialogFooter className="mt-0 shrink-0 flex-col gap-2 border-t border-border bg-card px-6 py-3.5 sm:flex-row sm:items-center sm:justify-end">
+                {editError ? <p className="mr-auto text-sm text-destructive">{editError}</p> : null}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setEditingToken(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={pending || editPerms.length === 0}
+                    onClick={saveEdit}
+                  >
+                    {pending ? "Saving…" : "Save permissions"}
+                  </Button>
+                </div>
+              </DialogFooter>
+            </div>
           </DialogContent>
         </Dialog>
       </CardContent>
